@@ -21,6 +21,7 @@ var _look := Vector2.ZERO
 
 
 func _ready() -> void:
+	add_to_group("camera")
 	_arm = SpringArm3D.new()
 	_arm.collision_mask = 1
 	_arm.margin = 0.2
@@ -45,9 +46,14 @@ func add_shake(strength: float) -> void:
 	_shake = maxf(_shake, strength)
 
 
+## Der Finger am Handy dreht den Blick.
+func turn(by: Vector2) -> void:
+	_look += by
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_look += event.relative * SENS * float(Game.options.mouse)
+		_look += event.relative * SENS * Settings.mouse_speed
 
 
 func _physics_process(delta: float) -> void:
@@ -70,8 +76,8 @@ func _physics_process(delta: float) -> void:
 	# Im Kampf gegen Große, beim Klettern und Gleiten mehr Übersicht
 	var far := wanted
 	if foe and is_instance_valid(foe):
-		far += foe.look.size * 1.6 - 1.6
-	if target.state in [Player.State.GLIDE, Player.State.CLIMB]:
+		far += maxf(0.0, float(foe.data.size.y) / 90.0 - 1.0) * 1.8
+	if target.flying or target.climbing:
 		far += 1.8
 	_arm.spring_length = lerpf(_arm.spring_length, far, 1.0 - exp(-3.0 * delta))
 	_look = Vector2.ZERO

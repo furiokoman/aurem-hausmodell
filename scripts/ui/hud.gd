@@ -1,733 +1,553 @@
-class_name Hud
 extends CanvasLayer
-## Alles auf dem Bildschirm: Leben, Skills, Aufgabe mit Wegweiser, Karten,
-## Gespräche und alle Menüs. Entscheidungen trifft main.gd.
+## Heads-up display: HP / Energy / Overdrive bars, hit counter, banners,
+## boss bar, boss warning and the game over / victory overlay.
+## Everything is drawn procedurally on one Control.
 
-const INK := Color(0.05, 0.04, 0.09, 0.82)
-const GOLD := Color(0.92, 0.74, 0.38)
-const PALE := Color(0.93, 0.92, 1.0)
+var player: Node        # set by main.gd
+var boss: Node          # set while a boss is alive
+var director: Node      # knows how many enemies are left
+var _left := 0
+var _left_pop := 0.0
 
-var main: Node
-var player: Player
-var paint: Control
-var mini: Control
-var _title: Label
-var _sub: Label
-var _place: Label
-var _quest: Label
-var _prompt: Label
-var _keys: Label
-var _toasts: VBoxContainer
-var _dim: ColorRect
-var _menu: Control            # offenes Menü
-var _back := Callable()       # was Esc im Menü tut
-var _map: Control
-var _map_floor := ""
-var _veil: ColorRect
-var _wait_text: Label
-var _talk: PanelContainer
-var _talk_name: Label
-var _talk_text: Label
-var _talk_key: Label
-var _lines: Array = []
-var _after := Callable()
-var _say: Label
-var _say_t := 0.0
-var _title_t := 0.0
-var _place_t := 0.0
-var _keys_t := 22.0
-var _cool := 0.0
-var _hp_shown := 1.0
-var _boss_shown := 1.0
-var _version: Label
-var _update: Button
-var _way := {}
-var _way_t := 0.0
-var _goal := []
+var _hits := 0
+var _hit_timer := 0.0
+var _pop := 0.0
+var _canvas: Control
+var _redraw_t := 0.0
+var _time := 0.0
+
+var _banner_title := ""
+var _banner_sub := ""
+var _banner_t := 0.0
+var _banner_len := 2.2
+var _warning_t := 0.0
+## Story card (chapter intro, boss line): title, lines, time left.
+var _story_title := ""
+var _story_lines: Array = []
+var _story_t := 0.0
+var _story_len := 1.0
+var _overlay_title := ""
+var _overlay_sub := ""
+## Checklist under the overlay's buttons: [done, name, description, reward].
+var overlay_rows: Array = []
+var _overlay_buttons := []     # [id, label, color]
+var _button_rects := {}        # id -> Rect2 (screen space)
+
+# Smoothly trailing values for the "damage chunk" effect on bars.
+var _hp_trail := 1.0
+var _boss_trail := 1.0
+var _boss_bar := 0
+## Color of the boss bar by how many bars wait behind it (0 = the last).
+const BOSS_BAR_COLORS := [Color(0.8, 0.15, 0.3), Color(0.9, 0.5, 0.15), Color(0.85, 0.8, 0.25), Color(0.35, 0.75, 0.4), Color(0.3, 0.6, 0.9)]
+
+
+## Also used by the tutorial, which points at them.
+const ENERGY_BAR := Rect2(20, 44, 240, 12)
+const OVERDRIVE_BAR := Rect2(20, 62, 240, 10)
 
 
 func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS
-	paint = _full(Control.new())
-	paint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	paint.draw.connect(_draw)
-	add_child(paint)
-	mini = Control.new()
-	mini.clip_contents = true
-	mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mini.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	mini.offset_left = -212
-	mini.offset_right = -24
-	mini.offset_top = 24
-	mini.offset_bottom = 212
-	mini.draw.connect(_draw_mini)
-	add_child(mini)
-	_quest = _label(17, PALE, Control.PRESET_TOP_RIGHT, 222)
-	_quest.offset_left = -424
-	_quest.offset_right = -24
-	_quest.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_quest.autowrap_mode = TextServer.AUTOWRAP_WORD
-	_title = _label(44, GOLD, Control.PRESET_CENTER_TOP, 104)
-	_sub = _label(20, PALE, Control.PRESET_CENTER_TOP, 162)
-	_place = _label(22, PALE, Control.PRESET_CENTER_TOP, 28)
-	_say = _label(21, Color(1.0, 0.88, 0.75), Control.PRESET_CENTER_BOTTOM, -190)
-	_prompt = _label(22, GOLD, Control.PRESET_CENTER_BOTTOM, -142)
-	_keys = _label(16, Color(0.86, 0.86, 0.96), Control.PRESET_CENTER_BOTTOM, -40)
-	_toasts = VBoxContainer.new()
-	_toasts.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
-	_toasts.offset_left = 34
-	_toasts.offset_top = -120
-	add_child(_toasts)
-	_build_talk()
-	_dim = _full(ColorRect.new())
-	_dim.color = Color(0.02, 0.02, 0.06, 0.72)
-	_dim.hide()
-	add_child(_dim)
-	_map = _full(Control.new())
-	_map.hide()
-	_map.draw.connect(_draw_map)
-	add_child(_map)
-	_veil = _full(ColorRect.new())
-	_veil.color = Color(0.03, 0.03, 0.07)
-	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_veil.modulate.a = 0.0
-	add_child(_veil)
-	_wait_text = _style(Label.new(), 24, GOLD)
-	_wait_text.text = "Das Haus wird aufgebaut …"
-	_full(_wait_text)
-	_wait_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_veil.add_child(_wait_text)
-	GameInput.device_changed.connect(_texts)
-	_texts()
+	layer = 5
+	_canvas = Control.new()
+	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_canvas.draw.connect(_on_draw)
+	add_child(_canvas)
 
 
-# --- Bausteine --------------------------------------------------------------
+## A short black blink (walking through a door).
+var _blink := 0.0
 
-func _full(c: Control) -> Control:
-	c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	return c
+func blink() -> void:
+	_blink = 1.0
 
 
-func _style(l: Label, size: int, color: Color) -> Label:
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.07))
-	l.add_theme_constant_override("outline_size", maxi(6, size / 5))
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	return l
+## Called by main.gd whenever the player lands a hit.
+func register_hit(_damage: int, _crit: bool) -> void:
+	_hits += 1
+	_hit_timer = 1.6
+	_pop = 1.0
 
 
-func _label(size: int, color: Color, where: Control.LayoutPreset, top: float) -> Label:
-	var l := _style(Label.new(), size, color)
-	add_child(l)
-	l.set_anchors_and_offsets_preset(where)
-	l.offset_top = top
-	l.offset_bottom = top + size
-	l.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	return l
+## Hits of the running streak.
+func hits() -> int:
+	return _hits
 
 
-func _box(color: Color, border: Color, pad := 14.0) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = color
-	s.border_color = border
-	s.set_border_width_all(2)
-	s.set_corner_radius_all(9)
-	s.set_content_margin_all(pad)
-	return s
+## Something new in the Skilltree the player has not looked at yet
+## (set by main.gd).
+var tree_news := false
 
 
-func _button(what: String, action: Callable) -> Button:
-	var b := Button.new()
-	b.text = what
-	b.add_theme_font_size_override("font_size", 21)
-	b.add_theme_stylebox_override("normal", _box(Color(0.13, 0.11, 0.21, 0.95), Color(0.33, 0.29, 0.45), 9))
-	b.add_theme_stylebox_override("hover", _box(Color(0.22, 0.18, 0.32, 1.0), GOLD, 9))
-	b.add_theme_stylebox_override("pressed", _box(Color(0.32, 0.25, 0.2, 1.0), GOLD, 9))
-	b.add_theme_stylebox_override("focus", _box(Color(1, 1, 1, 0.05), GOLD, 9))
-	b.custom_minimum_size = Vector2(400, 46)
-	b.pressed.connect(func() -> void:
-		Sfx.play("talk", 1.0)
-		action.call())
-	return b
+func banner(title: String, sub: String, seconds := 2.2) -> void:
+	_banner_title = title
+	_banner_sub = sub
+	_banner_len = seconds * (1.8 if Settings.long_texts else 1.0)
+	_banner_t = _banner_len
 
 
-# --- Menüs ------------------------------------------------------------------
+## Story card under the stage title. Doesn't stop the game; fades out.
+func story(title: String, lines: Array, seconds := 6.5) -> void:
+	_story_title = title
+	_story_lines = lines
+	_story_len = seconds * (1.8 if Settings.long_texts else 1.0)
+	_story_t = _story_len
 
-## rows: [Text, Callable] = Knopf, ["=", Text, Schlüssel] = Schalter,
-## ["~", Text, Schlüssel, größter Wert] = Regler, ["-", Text] = Absatz
-func menu(head: String, text: String, rows: Array, back := Callable(), left := false) -> void:
-	_drop_menu()
-	_back = back
-	_dim.visible = not left
-	get_tree().paused = true
-	main.capture(false)
-	var panel := PanelContainer.new()
-	panel.add_theme_stylebox_override("panel", _box(Color(0.07, 0.06, 0.13, 0.94), Color(0.42, 0.35, 0.28), 26))
-	add_child(panel)
-	move_child(panel, _veil.get_index())
-	_menu = panel
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	panel.add_child(v)
-	var h := _style(Label.new(), 34, GOLD)
-	h.text = head
-	v.add_child(h)
-	if text != "":
-		v.add_child(_paragraph(text))
-	var first: Control = null
-	for r: Array in rows:
-		var c: Control
-		match r[0]:
-			"-": c = _paragraph(r[1])
-			"=": c = _switch(r[1], r[2])
-			"~": c = _slider(r[1], r[2], r[3])
-			_: c = _button(r[0], r[1] if r[1].is_valid() else close)
-		v.add_child(c)
-		if first == null and c.focus_mode == Control.FOCUS_ALL:
-			first = c
-	panel.reset_size()
-	if left:
-		panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT, Control.PRESET_MODE_MINSIZE)
-		panel.offset_left += 70
-		panel.offset_right += 70
-	else:
-		panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
-		panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	if first:
-		first.grab_focus()
 
+func warning() -> void:
+	_warning_t = 2.2
 
-func _paragraph(text: String) -> Label:
-	var l := _style(Label.new(), 18, PALE)
-	l.text = text
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD
-	l.custom_minimum_size.x = 480
-	return l
 
+func overlay(title: String, sub: String, buttons := []) -> void:
+	_overlay_title = title
+	_overlay_sub = sub
+	_overlay_buttons = buttons
 
-func _switch(text: String, key: String) -> Button:
-	var b: Button
-	b = _button("", func() -> void: pass)
-	b.pressed.connect(func() -> void:
-		Game.options[key] = not Game.options[key]
-		b.text = "%s: %s" % [text, "an" if Game.options[key] else "aus"]
-		main.apply_options())
-	b.text = "%s: %s" % [text, "an" if Game.options[key] else "aus"]
-	return b
 
+func has_button(id: String) -> bool:
+	return _overlay_title != "" and _button_rects.has(id)
 
-func _slider(text: String, key: String, top: float) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	var l := _style(Label.new(), 18, PALE)
-	l.text = text
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	l.custom_minimum_size.x = 210
-	row.add_child(l)
-	var s := HSlider.new()
-	s.max_value = top
-	s.step = top / 20.0
-	s.value = Game.options[key]
-	s.custom_minimum_size = Vector2(250, 30)
-	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	s.value_changed.connect(func(x: float) -> void:
-		Game.options[key] = x
-		main.apply_options())
-	row.add_child(s)
-	return row
 
-
-func _drop_menu() -> void:
-	if _menu:
-		_menu.queue_free()
-	_menu = null
-	_version = null
-	_update = null
-	_back = Callable()
-
-
-## Zurück ins Spiel
-func close() -> void:
-	_drop_menu()
-	_map.hide()
-	_dim.hide()
-	_cool = 0.15
-	get_tree().paused = false
-	main.capture(true)
-
-
-func busy() -> bool:
-	return _menu != null or _map.visible or _talk.visible or _cool > 0.0
-
-
-func _version_line() -> void:
-	_version = _style(Label.new(), 15, Color(0.7, 0.7, 0.82))
-	_update = _button("Update: jetzt neu starten", func() -> void:
-		Game.save()
-		Updater.apply())
-	var v := _menu.get_child(0)
-	v.add_child(_update)
-	v.add_child(_version)
-
-
-func show_title() -> void:
-	paint.hide()
-	mini.hide()
-	_quest.hide()
-	_prompt.hide()
-	_keys.hide()
-	_place.hide()
-	var rows := []
-	if not Game.fresh:
-		rows.append(["Weiter", main.start.bind(false)])
-		rows.append(["Neues Spiel", func() -> void:
-			menu("Neues Spiel", "Der alte Spielstand geht dabei verloren.", [["Zurück", show_title], ["Von vorne beginnen", main.start.bind(true)]], show_title, true)])
-	else:
-		rows.append(["Neues Spiel", main.start.bind(true)])
-	rows.append(["Optionen", options.bind(show_title)])
-	rows.append(["Steuerung", help.bind(show_title)])
-	rows.append(["Beenden", main.quit])
-	var text := "im Hausmodell"
-	if not Game.fresh:
-		text += "\n\nStufe %d   ·   %d von 5 Siegelsteinen   ·   %d:%02d Stunden" % [Game.level, Game.bosses, int(Game.playtime / 3600), int(Game.playtime / 60) % 60]
-	menu("AUREM", text, rows, Callable(), true)
-	_version_line()
-
-
-func hide_title() -> void:
-	close()
-	for c: CanvasItem in [paint, mini, _quest, _prompt, _keys, _place]:
-		c.show()
-
-
-func pause(_on: bool) -> void:
-	menu("Pause", "", [["Weiter", close], ["Karte", map.bind(true)], ["Optionen", options.bind(pause.bind(true))], ["Steuerung", help.bind(pause.bind(true))], ["Speichern und beenden", main.quit]], close)
-	_version_line()
-
-
-func options(back: Callable) -> void:
-	menu("Optionen", "", [["~", "Maus-Tempo", "mouse", 3.0], ["~", "Musik", "music", 1.0], ["~", "Geräusche", "sfx", 1.0],
-		["=", "Vollbild (F11)", "full"], ["=", "Schatten", "shadows"], ["=", "Hohes Gras", "grass"], ["Zurück", back]], back)
-
-
-const KEYS := [["WASD", "Laufen"], ["Maus", "Kamera"], ["Leertaste", "Springen, in der Luft noch einmal, halten zum Gleiten"], ["Leertaste an der Wand", "Klettern, fast überall"],
-	["Shift", "Dash, halten zum Rennen"], ["Linksklick / J", "Schwertkombo"], ["Rechtsklick / E", "Blocken, im letzten Moment: Parade"], ["Q / Mittelklick", "Gegner anvisieren"],
-	["1 bis 5", "Skills"], ["C", "Heiltrank"], ["F", "Reden, öffnen, ausruhen"], ["M / Tab", "Karte"], ["F11", "Vollbild"]]
-const PAD := [["Linker Stick", "Laufen"], ["Rechter Stick", "Kamera"], ["A", "Springen, in der Luft noch einmal, halten zum Gleiten"], ["A an der Wand", "Klettern, fast überall"],
-	["B", "Dash, halten zum Rennen"], ["X", "Schwertkombo"], ["LT", "Blocken, im letzten Moment: Parade"], ["R3", "Gegner anvisieren"],
-	["RB, LB, RT, Kreuz", "Skills"], ["Kreuz unten", "Heiltrank"], ["Y", "Reden, öffnen, ausruhen"], ["View", "Karte"]]
-
-
-func help(back: Callable) -> void:
-	menu("Steuerung", "", [["Zurück", back]], back)
-	var g := GridContainer.new()
-	g.columns = 2
-	g.add_theme_constant_override("h_separation", 30)
-	for row: Array in (PAD if GameInput.pad else KEYS):
-		for i in 2:
-			var l := _style(Label.new(), 18, GOLD if i == 0 else PALE)
-			l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if i == 0 else HORIZONTAL_ALIGNMENT_LEFT
-			l.text = row[i]
-			g.add_child(l)
-	var v := _menu.get_child(0)
-	v.add_child(g)
-	v.move_child(g, 1)
-
-
-## Frage mit Antworten: [[Text, Callable], ...]
-func ask(who: String, text: String, answers: Array) -> void:
-	var rows := []
-	for a: Array in answers:
-		var act: Callable = a[1]
-		rows.append([a[0], func() -> void:
-			close()
-			if act.is_valid():
-				act.call()])
-	menu(who, text, rows, close)
-
-
-func fire_menu(f: Dinge.Fire) -> void:
-	menu(f.title, "Ausgeruht. Leben und Tränke sind voll, der Weg ist gespeichert.", [
-		["Weiter", close],
-		["Mit Mira fliegen", travel_menu.bind(f)],
-		["Bis zum Morgen schlafen", func() -> void:
-			close()
-			main.sleep_until(8.5)],
-		["Bis zum Abend schlafen", func() -> void:
-			close()
-			main.sleep_until(18.6)]], close)
-
-
-func travel_menu(from: Dinge.Fire) -> void:
-	var rows := []
-	for f: Dinge.Fire in main.fires:
-		if f != from and (f.lit or (f.id == "dachboden" and Game.chapter >= 4)):
-			rows.append([f.title, func() -> void:
-				close()
-				main.travel(f.id)])
-	var text := "Mira trägt die Wacht zu jedem Feuer, das schon brennt."
-	if rows.is_empty():
-		text += " Noch brennt nur dieses hier."
-	rows.append(["Zurück", fire_menu.bind(from)])
-	menu("Wohin?", text, rows, fire_menu.bind(from))
-
-
-# --- Gespräche --------------------------------------------------------------
-
-func _build_talk() -> void:
-	_talk = PanelContainer.new()
-	_talk.add_theme_stylebox_override("panel", _box(Color(0.07, 0.06, 0.13, 0.93), Color(0.55, 0.45, 0.3), 22))
-	add_child(_talk)
-	var v := VBoxContainer.new()
-	_talk.add_child(v)
-	_talk_name = _style(Label.new(), 24, GOLD)
-	_talk_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	v.add_child(_talk_name)
-	_talk_text = _style(Label.new(), 21, PALE)
-	_talk_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_talk_text.autowrap_mode = TextServer.AUTOWRAP_WORD
-	_talk_text.custom_minimum_size = Vector2(800, 88)
-	v.add_child(_talk_text)
-	_talk_key = _style(Label.new(), 16, Color(0.75, 0.73, 0.85))
-	_talk_key.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	v.add_child(_talk_key)
-	_talk.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 60)
-	_talk.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_talk.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_talk.hide()
-
-
-## Zeilen nacheinander, danach after.
-func talk(who: String, lines: Array, after := Callable()) -> void:
-	_lines = lines.duplicate()
-	_after = after
-	_talk_name.text = who
-	_talk_name.visible = who != ""
-	_talk.show()
-	_next_line()
-
-
-func _next_line() -> void:
-	if _lines.is_empty():
-		_talk.hide()
-		_cool = 0.15
-		var after := _after
-		_after = Callable()
-		if after.is_valid():
-			after.call()
-		return
-	_talk_text.text = _lines.pop_front()
-	_talk_text.visible_ratio = 0.0
-	_talk_key.text = "%s   weiter" % GameInput.key("interact")
-	Sfx.play("talk")
-
-
-func _input(event: InputEvent) -> void:
-	if _veil.modulate.a > 0.9:
-		return
-	if _menu:
-		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
-			get_viewport().set_input_as_handled()
-			if _back.is_valid():
-				_back.call()
-	elif _map.visible:
-		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("map") or event.is_action_pressed("pause"):
-			get_viewport().set_input_as_handled()
-			close()
-		elif event.is_action_pressed("move_forward") or event.is_action_pressed("ui_up") or event.is_action_pressed("skill_1") or _click(event):
-			_turn_floor(1)
-		elif event.is_action_pressed("move_back") or event.is_action_pressed("ui_down") or event.is_action_pressed("skill_2"):
-			_turn_floor(-1)
-	elif _talk.visible:
-		if event.is_action_pressed("interact") or event.is_action_pressed("ui_accept") or event.is_action_pressed("attack"):
-			get_viewport().set_input_as_handled()
-			if _talk_text.visible_ratio < 1.0:
-				_talk_text.visible_ratio = 1.0
-			else:
-				_next_line()
-
-
-func _click(event: InputEvent) -> bool:
-	return event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
-
-
-# --- Karte ------------------------------------------------------------------
-
-const PAGES := ["K", "E", "O", "D", ""]
-
-
-func map(_on: bool) -> void:
-	_drop_menu()
-	_dim.show()
-	_map.show()
-	_map_floor = Haus.floor_at(player.global_position)
-	get_tree().paused = true
-	main.capture(false)
-	_map.queue_redraw()
-
-
-func _turn_floor(d: int) -> void:
-	_map_floor = PAGES[posmod(PAGES.find(_map_floor) + d, PAGES.size())]
-	Sfx.play("talk")
-	_map.queue_redraw()
-
-
-func _draw_map() -> void:
-	var c := _map.size * 0.5
-	var out := _map_floor == ""
-	Karte.draw(_map, main, _map_floor, Vector2(1.7, 15.0) if out else Vector2(4.6, 5.2), minf(_map.size.y / (43.0 if out else 15.5), 60.0), 0.0, true)
-	Karte.text(_map, Vector2(c.x, 44), Haus.FLOOR_NAMES.get(_map_floor, "Draußen"), 34, GOLD)
-	Karte.text(_map, Vector2(c.x, _map.size.y - 24), "%s   Stockwerk wechseln      %s   schließen" % (["RB / LB", "View"] if GameInput.pad else ["W / S", "M"]), 18, PALE)
-	var lines := ["Lager besiegt: %d von %d" % [Game.cleared.size(), Orte.CAMPS.size()], "Truhen: %d von %d" % [Game.chests.size(), Orte.CHESTS.size()], "Federn: %d von %d" % [Game.feathers.size(), Orte.FEATHERS.size()],
-		"Siegelsteine: %d von 5" % Game.bosses, "Klinge: %s" % Game.WEAPONS[Game.weapon]]
-	for i in lines.size():
-		Karte.text(_map, Vector2(150, 120 + i * 30), lines[i], 18, PALE)
-	var legend := [["Lager", Karte.FOE], ["Lager der Aufgabe", Karte.GOAL], ["Wachfeuer", Karte.FIRE], ["Dorf", Karte.FOLK], ["Siegelstein", Color(0.8, 0.5, 1.0)]]
-	for i in legend.size():
-		_map.draw_circle(Vector2(_map.size.x - 235, 114 + i * 30), 6.0, legend[i][1])
-		Karte.text(_map, Vector2(_map.size.x - 140, 120 + i * 30), legend[i][0], 18, PALE)
-
-
-func _draw_mini() -> void:
-	if player == null or not main.ready_done:
-		return
-	var h := Haus.to_house(player.global_position)
-	var f := Haus.floor_at(player.global_position)
-	mini.draw_rect(Rect2(Vector2.ZERO, mini.size), Color(0.07, 0.06, 0.12, 0.8))
-	Karte.draw(mini, main, f, Vector2(h.x, h.y), 24.0 if f != "" else 15.0, main.camera.yaw, false)
-	if _way:
-		var w := Haus.to_house(_way.at)
-		var d := (Vector2(w.x - h.x, h.y - w.y) * (24.0 if f != "" else 15.0)).rotated(main.camera.yaw)
-		var edge := mini.size.x * 0.5 - 10.0
-		d *= minf(1.0, edge / maxf(1.0, maxf(absf(d.x), absf(d.y))))
-		mini.draw_circle(mini.size * 0.5 + d, 6.0, Color(0, 0, 0, 0.7))
-		mini.draw_circle(mini.size * 0.5 + d, 4.5, Karte.GOAL)
-	mini.draw_rect(Rect2(Vector2.ONE, mini.size - Vector2.ONE * 2), Color(0.42, 0.35, 0.28), false, 2.0)
-
-
-# --- Meldungen --------------------------------------------------------------
-
-func title(big: String, small := "", time := 2.8) -> void:
-	_title.text = big
-	_sub.text = small
-	_title_t = time
-
-
-func toast(text: String) -> void:
-	var l := _style(Label.new(), 19, Color(1.0, 0.9, 0.62))
-	l.text = text
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_toasts.add_child(l)
-	if _toasts.get_child_count() > 5:
-		_toasts.get_child(0).queue_free()
-	var t := l.create_tween()
-	t.tween_interval(3.0)
-	t.tween_property(l, "modulate:a", 0.0, 0.6)
-	t.tween_callback(l.queue_free)
-
-
-func say(who: String, text: String) -> void:
-	_say.text = "%s: „%s“" % [who, text]
-	_say_t = 5.0
-
-
-func place(what: String, floor_name: String) -> void:
-	_place.text = what if what == floor_name else "%s   ·   %s" % [what, floor_name]
-	_place_t = 3.5
-
-
-func prompt(text: String) -> void:
-	_prompt.text = "" if busy() else text
-
-
-func loading(on: bool) -> void:
-	_wait_text.visible = on
-	if on:
-		_veil.modulate.a = 1.0
-	else:
-		fade()
-
-
-func fade() -> void:
-	_veil.modulate.a = 1.0
-	_veil.create_tween().tween_property(_veil, "modulate:a", 0.0, 0.7)
-
-
-func _texts() -> void:
-	if GameInput.pad:
-		_keys.text = "Linker Stick laufen   ·   A springen, klettern, gleiten   ·   B Dash   ·   X Kombo   ·   LT blocken   ·   View Karte"
-	else:
-		_keys.text = "WASD laufen   ·   Leertaste springen, klettern, gleiten   ·   Shift Dash   ·   Linksklick Kombo   ·   Rechtsklick blocken   ·   M Karte"
+## Id of the overlay button at a screen position ("" = none).
+func button_at(pos: Vector2) -> String:
+	for id: String in _button_rects:
+		if _button_rects[id].grow(8).has_point(pos):
+			return id
+	return ""
 
 
 func _process(delta: float) -> void:
-	if _version:
-		_version.text = Updater.text()
-		_update.visible = Updater.ready_to_apply()
-		if Updater.pc and Updater.pc.state == SelfUpdate.State.MANUAL:
-			_update.text = "Update herunterladen"
-	if player == null:
+	# HUD animations run in real time (not slowed by hitstop / slow motion).
+	var dt := delta / maxf(Engine.time_scale, 0.05) if Engine.time_scale > 0.0 else 0.016
+	_time += dt
+	_hit_timer -= dt
+	if _hit_timer <= 0.0:
+		_hits = 0
+	_pop = maxf(0.0, _pop - dt * 6.0)
+	_left_pop = maxf(0.0, _left_pop - dt * 3.0)
+	_banner_t = maxf(0.0, _banner_t - dt)
+	_story_t = maxf(0.0, _story_t - dt)
+	_warning_t = maxf(0.0, _warning_t - dt)
+	_blink = maxf(0.0, _blink - dt * 3.5)
+	if is_instance_valid(player):
+		_hp_trail = move_toward(_hp_trail, player.hp / player.stats.max_hp, dt * 0.5)
+	if is_instance_valid(boss):
+		if boss.bar_i != _boss_bar:
+			_boss_bar = boss.bar_i
+			_boss_trail = 1.0
+		_boss_trail = move_toward(_boss_trail, boss.hp / boss.max_hp, dt * 0.4)
+	# A match has enough to draw as it is: 20 times per second will do.
+	_redraw_t -= dt
+	if _redraw_t <= 0.0 or not VersusData.on():
+		_redraw_t = 0.05
+		_canvas.queue_redraw()
+
+
+func banner_shown() -> bool:
+	return _banner_t > 0.0
+
+
+## Lower edge of the texts in the upper middle (story card, banner, warning).
+func info_bottom() -> float:
+	var vp := _canvas.get_viewport_rect().size
+	var y := 102.0   # below the player bars
+	if _story_t > 0.0:
+		y = maxf(y, vp.y * 0.13 + 42.0 + 24.0 * _story_lines.size())
+	if _banner_t > 0.0:
+		y = (y + 54.0) if _story_t > 0.0 else maxf(y, vp.y * 0.2 + 44.0)
+	if _warning_t > 0.0:
+		y = maxf(y, vp.y * 0.2 + 58.0)
+	return y
+
+
+# ---------------------------------------------------------------------------
+# Drawing
+# ---------------------------------------------------------------------------
+
+func _text(pos: Vector2, text: String, size: int, color: Color, center := false, outline := 6) -> void:
+	text = Lang.t(text)
+	var font := ThemeDB.fallback_font
+	var p := pos
+	if center:
+		# Translations can be longer than the German text: never wider than the screen.
+		var room := _canvas.get_viewport_rect().size.x - 24.0
+		while size > 10 and font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > room:
+			size -= 1
+		p.x -= font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5
+	if outline > 0:
+		_canvas.draw_string_outline(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, outline, Color(0, 0, 0, color.a * 0.8))
+	_canvas.draw_string(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+func _bar(rect: Rect2, ratio: float, color: Color, trail := -1.0, glow := false, keep_back := false) -> void:
+	if not keep_back:
+		_canvas.draw_rect(rect.grow(3), Color(0, 0, 0, 0.6))
+		_canvas.draw_rect(rect, Color(0.15, 0.12, 0.18, 0.9))
+	if trail > ratio:
+		_canvas.draw_rect(Rect2(rect.position, Vector2(rect.size.x * trail, rect.size.y)), Color(1, 1, 1, 0.6))
+	var fill := Rect2(rect.position, Vector2(rect.size.x * clampf(ratio, 0.0, 1.0), rect.size.y))
+	var c := color
+	if glow:
+		c = color.lightened(0.25 + 0.25 * sin(_time * 8.0))
+	_canvas.draw_rect(fill, c)
+	_canvas.draw_rect(Rect2(fill.position, Vector2(fill.size.x, rect.size.y * 0.35)), Color(1, 1, 1, 0.18))
+
+
+func _stage_label() -> String:
+	if VersusData.on():
+		return ""   # versus_hud.gd has the clock there
+	if StageData.prologue:
+		return Lang.t("PROLOG  ·  %s") % Lang.t(StageData.theme(GameState.stage).name)
+	if StageData.village:
+		return Lang.t("DORF  ·  %s") % Lang.t(StageData.theme(GameState.stage).name)
+	if Challenges.daily_running():
+		return Lang.t("TAGESSTAGE  ·  %s") % Lang.t(StageData.theme(GameState.stage).name)
+	return Lang.t("STAGE %d  ·  %s") % [GameState.stage, StageData.stage_title(GameState.stage)]
+
+
+## Potions on the belt and Glutsplitter, below the level.
+func _draw_belt(at: Vector2) -> void:
+	var low: bool = player.hp < player.stats.max_hp * 0.35 and Economy.state().potions > 0 and not StageData.village
+	var pulse := (1.0 if Settings.reduce_flashes else 0.6 + 0.4 * sin(_time * 7.0)) if low else 0.0
+	var x := at.x + 7.0
+	for i in Economy.belt():
+		var c := Vector2(x, at.y - 6.0)
+		var full: bool = i < Economy.state().potions
+		if low and i == Economy.state().potions - 1:
+			_canvas.draw_circle(c, 11.0, Color(0.5, 1.0, 0.6, 0.35 * pulse))
+		_canvas.draw_circle(c + Vector2(0, 1), 6.5, Color(0, 0, 0, 0.6))
+		_canvas.draw_rect(Rect2(c + Vector2(-2.5, -10), Vector2(5, 6)), Color(0.85, 0.8, 0.7) if full else Color(0.4, 0.4, 0.45, 0.8))
+		_canvas.draw_circle(c + Vector2(0, 1), 5.0, Color(0.35, 0.95, 0.5) if full else Color(0.25, 0.25, 0.3, 0.8))
+		x += 18.0
+	if not GameInput.touch_ui():
+		_text(Vector2(x - 4.0, at.y), SkillData.key_label("potion"), 13, Color(1, 1, 1, 0.75), false, 3)
+		x += ThemeDB.fallback_font.get_string_size(SkillData.key_label("potion"), HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 6.0
+	x = maxf(x + 8.0, 134.0)
+	var c := Vector2(x, at.y - 5.0)
+	_canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -8), c + Vector2(6, 0), c + Vector2(0, 8), c + Vector2(-6, 0)]), EconomyData.EMBER)
+	_text(Vector2(x + 11.0, at.y), str(Economy.embers()), 15, Color(1.0, 0.85, 0.65), false, 4)
+
+
+## Challenges that are decided in the boss fight: still possible or lost.
+func _draw_live_challenges(center: Vector2) -> void:
+	var rows := Challenges.live_rows()
+	if rows.is_empty():
 		return
-	_cool -= delta
-	player.talking = busy()
-	if _talk.visible:
-		_talk_text.visible_ratio = minf(1.0, _talk_text.visible_ratio + delta * 55.0 / maxf(1.0, _talk_text.text.length()))
-	if not get_tree().paused:
-		_title_t -= delta
-		_place_t -= delta
-		_say_t -= delta
-		_keys_t -= delta
-	_title.modulate.a = clampf(_title_t / 0.6, 0.0, 1.0)
-	_sub.modulate.a = _title.modulate.a
-	_place.modulate.a = 0.0 if main.boss else clampf(_place_t, 0.0, 1.0)
-	for c: CanvasItem in [paint, mini, _quest, _prompt]:
-		c.modulate.a = 0.0 if _map.visible else 1.0
-	_say.modulate.a = clampf(_say_t, 0.0, 1.0)
-	_keys.modulate.a = clampf(_keys_t, 0.0, 1.0)
-	_hp_shown = move_toward(_hp_shown, player.hp / Game.max_hp(), delta * 0.45)
-	_way_t -= delta
-	if _way_t <= 0.0 and main.ready_done and paint.visible:
-		_way_t = 0.4
-		_goal = main.quest()
-		_way = main.waypoint(_goal[1]) if _goal[1] != null else {}
-		_quest.text = _goal[0]
-	if paint.visible:
-		paint.queue_redraw()
-		mini.queue_redraw()
+	var font := ThemeDB.fallback_font
+	var texts := rows.map(func(r: Array) -> String: return ("✓ " if r[1] else "✕ ") + Lang.t(r[0]))
+	var widths := texts.map(func(t: String) -> float: return font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x)
+	var total := 18.0 * (rows.size() - 1)
+	for w: float in widths:
+		total += w
+	var x := center.x - total * 0.5
+	for i in rows.size():
+		_text(Vector2(x, center.y), texts[i], 12, Color(0.6, 1.0, 0.7, 0.9) if rows[i][1] else Color(1.0, 0.55, 0.5, 0.55), false, 3)
+		x += widths[i] + 18.0
 
 
-# --- Zeichnen ---------------------------------------------------------------
-
-func _bar(at: Vector2, size: Vector2, k: float, color: Color, ghost := -1.0) -> void:
-	k = clampf(k, 0.0, 1.0)
-	var slant := size.y * 0.55
-	paint.draw_colored_polygon(_para(at - Vector2(4, 4), size + Vector2(8, 8), slant), INK)
-	if ghost > k:
-		paint.draw_colored_polygon(_para(at, Vector2(size.x * ghost, size.y), slant), Color(1, 0.9, 0.8, 0.75))
-	if k > 0.004:
-		paint.draw_colored_polygon(_para(at, Vector2(size.x * k, size.y), slant), color)
-		if size.y > 6.0:
-			paint.draw_colored_polygon(_para(at + Vector2(slant * 0.65, 0), Vector2(size.x * k, size.y * 0.32), slant * 0.32), color.lightened(0.35))
-
-
-func _para(at: Vector2, size: Vector2, slant: float) -> PackedVector2Array:
-	return PackedVector2Array([at + Vector2(slant, 0), at + Vector2(size.x + slant, 0), at + Vector2(size.x, size.y), at + Vector2(0, size.y)])
+func _draw_overlay_rows(center_x: float, top: float) -> void:
+	var w := 700.0
+	var x := center_x - w * 0.5
+	_canvas.draw_rect(Rect2(x, top, w, 16.0 + 28.0 * overlay_rows.size()), Color(0.02, 0.01, 0.06, 0.55))
+	for i in overlay_rows.size():
+		var r: Array = overlay_rows[i]
+		var y := top + 27.0 + 28.0 * i
+		_canvas.draw_rect(Rect2(x + 14, y - 14, 16, 16), Color(0.5, 1.0, 0.6, 0.9) if r[0] else Color(1, 1, 1, 0.35), false, 2.0)
+		if r[0]:
+			_text(Vector2(x + 22, y), "✓", 15, Color(0.5, 1.0, 0.6), true, 0)
+		_text(Vector2(x + 42, y), r[1], 16, Color.WHITE if r[0] else Color(1, 1, 1, 0.55), false, 3)
+		_text(Vector2(x + 200, y), r[2], 15, Color(0.85, 0.87, 0.98, 0.9 if r[0] else 0.55), false, 3)
+		if r[3] != "":
+			_text(Vector2(x + w - 86, y), r[3], 16, Color(0.6, 1.0, 0.75), false, 3)
 
 
-func _text(at: Vector2, what: String, size: int, color := Color.WHITE) -> void:
-	paint.draw_string_outline(ThemeDB.fallback_font, at, what, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 5, Color(0.03, 0.02, 0.07, 0.85))
-	paint.draw_string(ThemeDB.fallback_font, at, what, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+## How many enemies of the stage are still alive. Returns the height it takes.
+func _draw_enemies_left(at: Vector2) -> float:
+	if director == null or VersusData.on() or StageData.peaceful() or (Net.is_guest() and director.groups.net_left < 0):
+		return 0.0
+	var n: int = director.groups.left()
+	if n != _left:
+		_left_pop = 1.0 if n < _left else 0.0
+		_left = n
+	if n == 0 and is_instance_valid(boss):
+		return 0.0
+	var text := Lang.t("Gegner: %d") % n
+	var size := 16 + int(3.0 * _left_pop)
+	var w := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var c := Color(1.0, 0.72, 0.6).lerp(Color.WHITE, _left_pop) if n > 0 else Color(0.6, 1.0, 0.75)
+	# A small mask in front of it, like the ones they wear.
+	var m := at + Vector2(-w * 0.5 - 6.0, -6.0)
+	_canvas.draw_colored_polygon(PackedVector2Array([m + Vector2(-8, -7), m + Vector2(8, -7), m + Vector2(7, 3), m + Vector2(0, 9), m + Vector2(-7, 3)]), Color(0.95, 0.93, 0.88, 0.95))
+	for s: float in [-1.0, 1.0]:
+		_canvas.draw_colored_polygon(PackedVector2Array([m + Vector2(s * 1.5, -1), m + Vector2(s * 6.0, -4), m + Vector2(s * 5.0, 1)]), Color(0.15, 0.05, 0.08))
+	_text(at + Vector2(10.0, 0.0), text, size, c, true, 4)
+	return 21.0
 
 
-func _draw() -> void:
-	if player == null or not main.ready_done:
+func _on_draw() -> void:
+	var vp := _canvas.get_viewport_rect().size
+	if _blink > 0.0:
+		_canvas.draw_rect(Rect2(Vector2.ZERO, vp), Color(0.02, 0.01, 0.04, _blink))
+
+	# --- Player bars (top left) ---
+	if is_instance_valid(player):
+		var x := 20.0
+		var y := 18.0
+		_bar(Rect2(x, y, 300, 18), player.hp / player.stats.max_hp, Color(0.9, 0.25, 0.3), _hp_trail)
+		_text(Vector2(x + 6, y + 15), "HP %d" % int(ceil(player.hp)), 14, Color.WHITE, false, 4)
+		_bar(ENERGY_BAR, player.energy / player.stats.max_energy, Color(0.3, 0.6, 1.0))
+		_text(Vector2(x + 248, y + 38), "ENERGY", 12, Color(0.7, 0.85, 1.0), false, 3)
+		var od_full: bool = player.overdrive >= 100.0 and GameState.evolution != "" and not (player.skills and player.skills.forms_shown_sealed())
+		_bar(OVERDRIVE_BAR, player.overdrive / 100.0, Color(1.0, 0.75, 0.2), -1.0, od_full)
+		var od_label := "OVERDRIVE" + (Lang.t("  [%s] BEREIT!") % SkillData.key_label("ultimate") if od_full else "")
+		if player.skills and player.skills.mode != "":
+			od_label = Lang.t(player.skills.mode_name()) + Lang.t("  (%s halten = beenden)") % SkillData.key_label("ultimate")
+		_text(Vector2(x + 248, y + 55), od_label, 12, Color(1.0, 0.85, 0.4), false, 3)
+
+	# --- Level / XP + skill slots ---
+	if is_instance_valid(player):
+		var y2 := 92.0
+		var list_y := y2 + 22.0   # the skill slots
+		if not VersusData.on():
+			_text(Vector2(20, y2), Lang.t("LV %d") % GameState.level, 16, Color(0.6, 1.0, 0.75), false, 4)
+			if not StageData.prologue:
+				_draw_belt(Vector2(20, y2 + 22))
+				list_y += 20.0
+			_bar(Rect2(64, y2 - 10, 176, 8), 1.0 if GameState.level_capped() else float(GameState.xp) / float(GameState.xp_needed()), Color(0.4, 1.0, 0.65))
+		var sk = player.skills
+		var slots := []
+		# On touch every skill has its own button with name + cooldown, so
+		# the list would only cover the fight.
+		var show_list := not GameInput.touch_ui()
+		for b: Array in (SkillData.SKILL_BUTTONS if show_list else []):
+			if GameState.has_skill(b[1]):
+				slots.append([SkillData.key_label(b[0]), SkillData.SKILLS[b[1]].name, sk.ready_ratio(b[1]) if sk else 1.0, SkillData.PATHS[b[2]].color, SealData.shown(b[1]), SealData.glow(b[1])])
+		if show_list:
+			if GameState.evolution != "":
+				slots.append([SkillData.key_label("ultimate"), sk.mode_name() if sk and sk.mode != "" else SkillData.evo_name(GameState.evolution), player.overdrive / 100.0, Color(1.0, 0.75, 0.2), sk != null and sk.forms_shown_sealed(), 0.0])
+			slots.append([SkillData.key_label("switch_style"), Lang.t("%s (Meisterung %d)") % [Lang.t(SkillData.STYLES[GameState.style].name), GameState.prof_level(GameState.style)], 1.0, SkillData.STYLES[GameState.style].color, SealData.shown(GameState.style), SealData.glow(GameState.style)])
+		# Controller buttons ("RB") need wider boxes than single keys.
+		var box_w := 30.0 if Gamepad.active else 18.0
+		for s: Array in slots:   # the player's own keys can have long names
+			box_w = maxf(box_w, ThemeDB.fallback_font.get_string_size(s[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 6.0)
+		for i in slots.size():
+			var sy := list_y + i * 19.0
+			var ratio: float = slots[i][2]
+			var sealed: bool = slots[i].size() > 4 and slots[i][4]
+			var glow: float = slots[i][5] if slots[i].size() > 5 else 0.0
+			if sealed:
+				ratio = 0.0
+			var is_ready := ratio >= 1.0
+			var col := Color(1, 1, 1, 0.9) if is_ready else Color(1, 1, 1, 0.4)
+			_canvas.draw_rect(Rect2(20, sy - 13, box_w, 16), Color(0, 0, 0, 0.5))
+			_canvas.draw_rect(Rect2(20, sy + 3 - 16 * ratio, box_w, 16 * ratio), Color(slots[i][3], 0.65))
+			_text(Vector2(20 + box_w * 0.5, sy), slots[i][0], 13, Color.WHITE, true, 3)
+			_text(Vector2(26 + box_w, sy), slots[i][1], 14, col.lerp(Color(1.0, 0.95, 0.6), glow), false, 3)
+			if sealed:
+				_canvas.draw_line(Vector2(21, sy + 2), Vector2(19 + box_w, sy - 12), Color(0.72, 0.62, 0.95), 2.0)
+			elif glow > 0.0:
+				_canvas.draw_rect(Rect2(18, sy - 15, box_w + 4, 20), Color(1.0, 0.95, 0.6, glow), false, 2.0)
+		if tree_news:
+			var blink := 0.65 + 0.35 * sin(_time * 5.0)
+			_text(Vector2(250, y2), Lang.t("Neu im Skilltree") + ("" if GameInput.touch_ui() else "  [%s]" % SkillData.key_label("skill_tree")), 15, Color(0.5, 1.0, 0.6, blink), false, 4)
+		var mode_y := list_y + slots.size() * 19.0 - 8.0
+		if sk and sk.mode != "":
+			_bar(Rect2(20, mode_y, 220, 6), sk.mode_time / sk.mode_duration, SkillData.MODES[sk.mode].color, -1.0, true)
+		if sk and sk.charge_t >= (0.1 if sk.charge_skill in SkillData.CHARGED_SHOTS else 0.0):
+			# One ring per second of charge, plus the current power.
+			var k := fposmod(sk.charge_t, 1.0)
+			var laps := int(sk.charge_t)
+			var cam: Camera3D = player.get_viewport().get_camera_3d()
+			var pp := cam.unproject_position(player.global_position + Vector3.UP * 2.1) + Vector2(0, 90)
+			var col := Color(0.5, 0.85, 1.0).lerp(Color(1.0, 0.95, 0.5), clampf(laps / 5.0, 0.0, 1.0))
+			if laps > 0:
+				_canvas.draw_arc(pp + Vector2(0, -110), 18, 0, TAU, 24, Color(col, 0.35), 4.0)
+			_canvas.draw_arc(pp + Vector2(0, -110), 18, -PI / 2, -PI / 2 + TAU * k, 24, col, 4.0)
+			if sk.charge_t >= 0.25:
+				_text(pp + Vector2(0, -136), "x%.1f" % sk.charge_power(), 16, col, true, 4)
+
+	# --- Stage label (top center) ---
+	var stage_text := _stage_label()
+	var stage_w := ThemeDB.fallback_font.get_string_size(stage_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	# Big texts (Settings.ui_scale): keep right of the HP bar.
+	_text(Vector2(maxf(vp.x * 0.5, 334.0 + stage_w * 0.5), 28), stage_text, 18, Color(1, 1, 1, 0.7), true, 4)
+	var fight_y := 92.0 if is_instance_valid(boss) and boss.hp > 0.0 else 50.0
+	fight_y += _draw_enemies_left(Vector2(vp.x * 0.5, fight_y))
+	if Net.in_room() and not VersusData.on():
+		var col := Color(0.5, 1.0, 0.6, 0.8) if Net.is_coop() else Color(1.0, 0.85, 0.4, 0.8)
+		_text(Vector2(vp.x * 0.5, fight_y), Net.status_text(), 14, col, true, 3)
+
+	_draw_way(vp)
+
+	# --- Boss bar: slim, right under the stage title (out of the fight) ---
+	if is_instance_valid(boss) and boss.hp > 0.0:
+		# Keep clear of the skill list on the left and the pause button.
+		var w := minf(460.0, vp.x - 260.0 - 110.0)
+		var bx := maxf((vp.x - w) * 0.5, 260.0)
+		var r := Rect2(bx, 50, w, 8)
+		# One life bar at a time; the color tells which one, the diamonds
+		# next to the name how many are still waiting behind it.
+		var total: int = boss.bars.size()
+		var left: int = total - 1 - boss.bar_i
+		var col: Color = BOSS_BAR_COLORS[clampi(left, 0, BOSS_BAR_COLORS.size() - 1)]
+		if left > 0:
+			_canvas.draw_rect(r, BOSS_BAR_COLORS[clampi(left - 1, 0, BOSS_BAR_COLORS.size() - 1)].darkened(0.45))
+		_bar(r, boss.hp / boss.max_hp, col, _boss_trail, false, left > 0)
+		_text(Vector2(bx + w * 0.5, 46), "%s  ·  LV %d" % [Lang.t(boss.display_name), boss.level()], 14, Color(1.0, 0.8, 0.85), true, 3)
+		for i in total - 1:
+			var c := Vector2(bx + w - 8.0 - 14.0 * i, 40)
+			var on := i < left
+			_canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -6), c + Vector2(6, 0), c + Vector2(0, 6), c + Vector2(-6, 0)]),
+				Color(0, 0, 0, 0.7))
+			_canvas.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -4), c + Vector2(4, 0), c + Vector2(0, 4), c + Vector2(-4, 0)]),
+				BOSS_BAR_COLORS[clampi(i, 0, BOSS_BAR_COLORS.size() - 1)] if on else Color(0.3, 0.28, 0.33))
+		_draw_live_challenges(Vector2(bx + w * 0.5, 74))
+
+	# --- Combo counter (right side) ---
+	if _hits >= 2:
+		var size := int(46 + _pop * 14)
+		var a := clampf(_hit_timer * 2.0, 0.0, 1.0)
+		var text := "%d HITS" % _hits
+		var w2 := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		_text(Vector2(vp.x - w2 - 40, 170), text, size, Color(1, 0.8, 0.3, a), false, 8)
+
+	# --- Banner (a group is met, beaten, ...) ---
+	if _banner_t > 0.0:
+		var a := clampf(_banner_t * 2.0, 0.0, 1.0) * clampf((_banner_len - _banner_t) * 6.0, 0.0, 1.0)
+		# High up, out of the fight; below the story card while one shows.
+		var y := vp.y * 0.2 + 20.0
+		if _story_t > 0.0 and _overlay_title == "":
+			y = vp.y * 0.13 + 30.0 + 46.0 + 24.0 * _story_lines.size() + 20.0
+		_canvas.draw_rect(Rect2(0, y - 38, vp.x, 62 if _banner_sub != "" else 48), Color(0, 0, 0, 0.3 * a))
+		# Lines of the story are longer than titles.
+		var size := 32
+		while size > 18 and ThemeDB.fallback_font.get_string_size(Lang.t(_banner_title), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > vp.x - 160.0:
+			size -= 2
+		_text(Vector2(vp.x * 0.5, y), _banner_title, size, Color(1, 1, 1, a), true)
+		if _banner_sub != "":
+			_text(Vector2(vp.x * 0.5, y + 18), _banner_sub, 15, Color(1, 0.9, 0.7, a), true, 4)
+
+	# --- Story card ---
+	if _story_t > 0.0 and _overlay_title == "":
+		var a := clampf(_story_t * 1.5, 0.0, 1.0) * clampf((_story_len - _story_t) * 3.0, 0.0, 1.0)
+		var y := vp.y * 0.13 + 30.0
+		var h := 46.0 + 24.0 * _story_lines.size()
+		# As wide as the longest line needs.
+		var w := 640.0
+		for l in _story_lines:
+			w = maxf(w, ThemeDB.fallback_font.get_string_size(String(l), HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 48.0)
+		_canvas.draw_rect(Rect2(vp.x * 0.5 - w * 0.5, y - 34, w, h), Color(0.02, 0.01, 0.06, (0.6 if Settings.ui_scale <= 1.0 else 0.92) * a))   # big texts: it covers the skill list
+		_canvas.draw_rect(Rect2(vp.x * 0.5 - w * 0.5, y - 34, w, 3), Color(0.7, 0.55, 1.0, 0.8 * a))
+		_text(Vector2(vp.x * 0.5, y), _story_title, 26, Color(1.0, 0.88, 0.55, a), true, 5)
+		for i in _story_lines.size():
+			_text(Vector2(vp.x * 0.5, y + 28 + i * 24), String(_story_lines[i]), 17, Color(0.92, 0.9, 1.0, a), true, 4)
+
+	# --- Boss warning ---
+	if _warning_t > 0.0:
+		var blink := 0.5 if Settings.reduce_flashes else 0.5 + 0.5 * sin(_time * 14.0)
+		var y := vp.y * 0.2 + 30.0
+		_canvas.draw_rect(Rect2(0, y - 46, vp.x, 72), Color(0.6, 0.0, 0.1, 0.4))
+		_canvas.draw_rect(Rect2(0, y - 50, vp.x, 3), Color(1, 0.2, 0.2, 0.9))
+		_canvas.draw_rect(Rect2(0, y + 25, vp.x, 3), Color(1, 0.2, 0.2, 0.9))
+		_text(Vector2(vp.x * 0.5, y), "! WARNING !", 42, Color(1, 0.3 + 0.5 * blink, 0.3, 1), true, 6)
+		_text(Vector2(vp.x * 0.5, y + 19), "Ein mächtiger Gegner nähert sich", 15, Color(1, 0.85, 0.85), true, 4)
+
+	# --- Game over / victory overlay ---
+	if _overlay_title != "":
+		_canvas.draw_rect(Rect2(Vector2.ZERO, vp), Color(0, 0, 0, 0.6))
+		# Higher up when the challenges below would not fit (big texts).
+		var ty := vp.y * 0.45
+		if not overlay_rows.is_empty():
+			ty = minf(ty, vp.y - 186.0 - 28.0 * overlay_rows.size())
+		_text(Vector2(vp.x * 0.5, ty), _overlay_title, 64, Color(1, 0.85, 0.4), true, 10)
+		var a := 0.6 + 0.4 * sin(_time * 4.0)
+		_text(Vector2(vp.x * 0.5, ty + 50), _overlay_sub, 22, Color(1, 1, 1, a), true, 4)
+		_button_rects.clear()
+		var gap := 24.0
+		var n := _overlay_buttons.size()
+		# Optional 4th entry: button width (default 230).
+		var total := gap * (n - 1)
+		for b: Array in _overlay_buttons:
+			total += float(b[3]) if b.size() > 3 else 230.0
+		var fit := minf(1.0, (vp.x - 24.0) / total)   # big texts: narrower buttons
+		total *= fit
+		gap *= fit
+		var bx := vp.x * 0.5 - total * 0.5
+		var by := minf(ty + 80.0, vp.y - 70.0)
+		for i in n:
+			var b: Array = _overlay_buttons[i]
+			var bw: float = (float(b[3]) if b.size() > 3 else 230.0) * fit
+			var r := Rect2(bx, by, bw, 54)
+			bx += bw + gap
+			_button_rects[b[0]] = r
+			var c: Color = b[2]
+			_canvas.draw_rect(r, Color(c, 0.25 if i == 0 else 0.15))
+			_canvas.draw_rect(r, Color(c, 0.9), false, 3.0)
+			var bs := 22
+			while bs > 11 and ThemeDB.fallback_font.get_string_size(b[1], HORIZONTAL_ALIGNMENT_LEFT, -1, bs).x > bw - 14.0:
+				bs -= 1
+			_text(Vector2(r.get_center().x, r.position.y + 35), b[1], bs, Color.WHITE, true, 4)
+
+	# (Challenges sit below the buttons.)
+		if not overlay_rows.is_empty():
+			_draw_overlay_rows(vp.x * 0.5, by + 78.0)
+
+	# --- Controls help (keyboard / controller, first seconds) ---
+	if not GameInput.touch_ui() and _time < 12.0 and not VersusData.on() and not GameState.tutorial_running() and not StageData.peaceful():
+		var a := clampf(12.0 - _time, 0.0, 1.0) * 0.75
+		var help := ""
+		if Gamepad.active:
+			help = Lang.t("Stick: Laufen  %s: Springen  %s: Dash  %s: Kombo  %s: Evolution  %s: Skilltree  %s: Pause, alle Tasten unter Steuerung") % ["jump", "dash", "attack", "ultimate", "skill_tree", "pause"].map(SkillData.key_label)
+		else:
+			help = Lang.t("%s%s%s%s: Laufen  Maus: Umsehen  %s: Springen  %s: Dash  %s: Kombo  %s: Schwert/Faust  %s %s %s %s %s: Skills  %s: Klone weg  %s: Evolution  %s: Skilltree  %s: Hausplan  %s: Testmenü") % ["move_forward", "move_left", "move_back", "move_right", "jump", "dash", "attack", "switch_style", "skill_1", "skill_2", "skill_3", "skill_4", "skill_5", "clones_dismiss", "ultimate", "skill_tree", "map", "testmenu"].map(SkillData.key_label)
+		var fs := 15
+		while fs > 9 and ThemeDB.fallback_font.get_string_size(help, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > vp.x - 40.0:
+			fs -= 1
+		_text(Vector2(20, vp.y - 40), help, fs, Color(1, 1, 1, a), false, 4)
+
+	# --- Portrait phone: ask to rotate ---
+	if vp.y > vp.x:
+		_canvas.draw_rect(Rect2(Vector2.ZERO, vp), Color(0, 0, 0, 0.85))
+		_text(Vector2(vp.x * 0.5, vp.y * 0.5), "Bitte Handy quer halten", 40, Color.WHITE, true)
+
+
+## Wo die Wacht ist und wohin es geht: der Raum unten, der Pfeil am Rand oder
+## die Raute über dem Ziel.
+func _draw_way(vp: Vector2) -> void:
+	if director == null or not is_instance_valid(player) or _overlay_title != "":
 		return
-	_bar(Vector2(34, 30), Vector2(330, 22), player.hp / Game.max_hp(), Color(0.86, 0.22, 0.25), _hp_shown)
-	_text(Vector2(52, 47), "%d / %d" % [ceili(player.hp), roundi(Game.max_hp())], 16)
-	_bar(Vector2(29, 63), Vector2(250, 10), player.energy / 100.0, Color(0.42, 0.55, 1.0))
-	_bar(Vector2(25, 84), Vector2(190, 6), player.posture / PlayerData.GUARD.posture, Color(0.95, 0.35, 0.3) if player.broken > 0.0 else Color(0.62, 0.85, 1.0))
-	_bar(Vector2(25, 101), Vector2(190, 4), Game.xp / Game.xp_need(), GOLD)
-	_text(Vector2(28, 128), "Stufe %d" % Game.level, 17, GOLD)
-	_text(Vector2(106, 128), "Glut %d     Stahl %d" % [Game.ember, Game.steel], 17, Color(1.0, 0.72, 0.42))
-	_skills()
-	var cam := paint.get_viewport().get_camera_3d()
-	if cam == null:
+	_text(Vector2(vp.x * 0.5, vp.y - 14.0), Haus.place(player.global_position), 14, Color(1, 1, 1, 0.55), true, 3)
+	if director.fighting() or not player.is_alive():
 		return
-	_stamina(cam)
-	_goal_mark(cam)
-	_foes(cam)
-	var foe := player.lock_target
-	if foe and is_instance_valid(foe) and not cam.is_position_behind(foe.center()):
-		var c := cam.unproject_position(foe.center() + Vector3(0, 0.15, 0))
-		var r := 13.0 + sin(Time.get_ticks_msec() * 0.006) * 1.5
-		for i in 4:
-			var d := Vector2.from_angle(i * PI * 0.5 + PI * 0.25)
-			var t := d.orthogonal()
-			paint.draw_colored_polygon(PackedVector2Array([c + d * r, c + d * (r + 10) + t * 5, c + d * (r + 10) - t * 5]), GOLD)
-
-
-## Skills und Trank unten rechts
-func _skills() -> void:
-	var y := paint.size.y - 62.0
-	var x := paint.size.x - 58.0
-	var ids: Array = Kapitel.SKILL_ORDER.filter(func(id: String) -> bool: return Game.has_skill(id))
-	ids.reverse()
-	for id: String in ids:
-		var d: Dictionary = Kapitel.SKILLS[id]
-		var left: float = player.cooldowns.get(id, 0.0) / d.cd
-		var ok: bool = player.energy >= d.cost and left <= 0.0
-		_slot(Vector2(x, y), d.color if ok else d.color.darkened(0.6), left, GameInput.key(d.key), d.name.left(2), "")
-		x -= 66.0
-	_slot(Vector2(x - 8, y), Color(0.4, 0.85, 0.5) if Game.potions > 0 else Color(0.25, 0.3, 0.27), 0.0, GameInput.key("potion"), "+", str(Game.potions))
-
-
-func _slot(c: Vector2, color: Color, left: float, key: String, sign: String, count: String) -> void:
-	paint.draw_circle(c, 27.0, INK)
-	paint.draw_circle(c, 23.0, color.darkened(0.45))
-	paint.draw_arc(c, 24.0, 0, TAU, 32, color, 3.0, true)
-	Karte.text(paint, c + Vector2(0, 7 if sign.length() > 1 else 10), sign, 20 if sign.length() > 1 else 28, Color.WHITE)
-	if left > 0.0:
-		var p := PackedVector2Array([c])
-		for i in 25:
-			p.append(c + Vector2.from_angle(-PI * 0.5 - TAU * left * i / 24.0) * 23.0)
-		paint.draw_colored_polygon(p, Color(0, 0, 0, 0.6))
-	Karte.text(paint, c + Vector2(0, 44), key, 15, PALE)
-	if count != "":
-		Karte.text(paint, c + Vector2(18, -13), count, 17, Color.WHITE)
-
-
-## Ausdauer als Ring neben der Figur, nur wenn sie gebraucht wird
-func _stamina(cam: Camera3D) -> void:
-	var k := player.stamina / Game.max_stamina()
-	if k >= 0.995 or cam.is_position_behind(player.center()):
+	var to: Vector3 = director.goal()
+	if not to.is_finite():
 		return
-	var c := cam.unproject_position(player.center() + cam.global_basis.x * 0.8 + Vector3.UP * 0.5)
-	paint.draw_arc(c, 15.0, 0, TAU, 28, INK, 8.0, true)
-	paint.draw_arc(c, 15.0, -PI * 0.5, -PI * 0.5 + TAU * clampf(k, 0.0, 1.0), 28, Color(1.0, 0.35, 0.3) if player._tired else Color(0.65, 0.95, 0.45), 5.0, true)
-
-
-func _goal_mark(cam: Camera3D) -> void:
-	if _way.is_empty() or busy():
+	var cam: Camera3D = player.get_viewport().get_camera_3d()
+	var d: Vector3 = to - player.global_position
+	var far := d.length()
+	if far < 7.0:
 		return
-	var at: Vector3 = _way.at + Vector3.UP * 3.0
-	var dist := player.global_position.distance_to(_way.at)
-	if dist < 5.0:
-		return
-	var s := paint.size
-	var p := cam.unproject_position(at)
-	var back := cam.is_position_behind(at)
-	if back:
-		p = s - p
-		p.y = s.y - 110.0
-	p = p.clamp(Vector2(70, 150), s - Vector2(70, 110))
-	paint.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -11), p + Vector2(8, 0), p + Vector2(0, 11), p + Vector2(-8, 0)]), INK)
-	paint.draw_colored_polygon(PackedVector2Array([p + Vector2(0, -8), p + Vector2(5.5, 0), p + Vector2(0, 8), p + Vector2(-5.5, 0)]), GOLD)
-	var text := "%.1f m" % (dist / Haus.SCALE)
-	Karte.text(paint, p + Vector2(0, 28), text.replace(".", ",") + ("   " + _way.how if _way.how != "" else ""), 15, PALE)
-
-
-func _foes(cam: Camera3D) -> void:
-	for e: Enemy in get_tree().get_nodes_in_group("enemies"):
-		if e is Boss:
-			_boss_bar(e)
-		var head := e.global_position + Vector3(0, 2.0 * float(e.data.size) + e._lift, 0)
-		if cam.is_position_behind(head) or e.global_position.distance_to(player.global_position) > 38.0:
-			continue
-		var at := cam.unproject_position(head)
-		if not e is Boss and (e.hp < e.max_hp or e == player.lock_target or e.awake):
-			paint.draw_rect(Rect2(at + Vector2(-29, -4), Vector2(58, 8)), INK)
-			paint.draw_rect(Rect2(at + Vector2(-27, -2), Vector2(54.0 * clampf(e.hp / e.max_hp, 0.0, 1.0), 4)), Color(1.0, 0.36, 0.3))
-			if e == player.lock_target:
-				Karte.text(paint, at + Vector2(0, -10), "Stufe %d" % e.level, 14, PALE)
-		if e.ai == Enemy.AI.WINDUP:
-			var k: float = e.time / e.data.windup
-			Karte.text(paint, at + Vector2(0, -14), "!", int(26 + 12 * k), Color(1.0, 0.85 - 0.5 * k, 0.25))
-
-
-func _boss_bar(b: Boss) -> void:
-	var w := minf(620.0, paint.size.x * 0.5)
-	var x := (paint.size.x - w) * 0.5
-	_boss_shown = maxf(move_toward(_boss_shown, b.hp / b.max_hp, 0.004), b.hp / b.max_hp)
-	_bar(Vector2(x, 78), Vector2(w, 16), b.hp / b.max_hp, b.data.accent, _boss_shown)
-	Karte.text(paint, Vector2(paint.size.x * 0.5, 70), "%s   ·   %s" % [b.info.name, b.info.title], 19, PALE)
+	var c := Color(1.0, 0.85, 0.4, 0.9)
+	var local: Vector3 = cam.global_transform.affine_inverse() * (to + Vector3.UP * 2.4)
+	var at := Vector2.ZERO
+	var inside := false
+	if local.z < -0.5:
+		at = cam.unproject_position(to + Vector3.UP * 2.4)
+		inside = Rect2(Vector2(270, 130), vp - Vector2(540, 290)).has_point(at)
+	if inside:
+		var r := 7.0 + sin(_time * 4.0)
+		_canvas.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -r * 1.4), at + Vector2(r, 0), at + Vector2(0, r * 1.4), at + Vector2(-r, 0)]), c)
+		at.y += 24.0
+	else:
+		var dir := Vector2(local.x, local.z)
+		dir = dir.normalized() if dir.length() > 0.01 else Vector2.UP
+		var mid := Vector2(vp.x * 0.5, 132.0)
+		_canvas.draw_circle(mid, 20.0, Color(0, 0, 0, 0.35))
+		_canvas.draw_colored_polygon(PackedVector2Array([mid + dir * 16.0, mid + dir.rotated(2.5) * 13.0, mid + dir.rotated(PI) * 5.0, mid + dir.rotated(-2.5) * 13.0]), c)
+		at = mid + Vector2(0, 38.0)
+	# So lang ist der Weg für die Wacht; ein Pfeil dazu, wenn es ein anderes Geschoss ist.
+	var text := "%d m" % int(far)
+	var f: String = Haus.floor_at(to)
+	if f != Haus.floor_at(player.global_position):
+		text = ("%s  ·  " % Haus.FLOOR_NAMES[f] if f != "" else "Draußen  ·  ") + text
+	_text(at, text, 14, c, true, 4)

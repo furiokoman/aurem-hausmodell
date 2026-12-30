@@ -1,822 +1,1004 @@
 extends Node3D
-## Ablauf: Haus aufbauen, Dorf, Lager, Truhen und Feuer verteilen, Kapitel und
-## Bosse, Tod und Wiederkehr. Geschichte: data/kapitel.gd, Orte: data/orte.gd.
+## Main scene: wires house, player, stage director, camera, FX and UI, and
+## runs the game state machine. Aus dem 2D-Spiel übernommen; die Karte ist das
+## Haus. Es bleibt stehen, wenn eine Stage neu beginnt (Haus.keep), alles
+## andere wird neu aufgebaut.
 
-const NEAR := 46.0        # ab hier erscheint ein Lager
-const FAR := 85.0         # ab hier verschwindet es wieder
+enum GameMode { MENU, PLAYING, SKILL_TREE, BOSS_WARNING, GAME_OVER, VICTORY }
 
-var player: Player
-var camera: FollowCamera
-var hud: Hud
+@onready var player: Player = $Player
+@onready var camera: FollowCamera = $Camera
+@onready var fx: Node3D = $FX
+@onready var hud: CanvasLayer = $HUD
+@onready var director: Node3D = $Director
+@onready var tree: CanvasLayer = $SkillTree
+@onready var touch: CanvasLayer = $TouchControls
+@onready var menu: CanvasLayer = $Menu
+
+const XpOrb := preload("res://scripts/fx/xp_orb.gd")
+const Ending := preload("res://scripts/ui/ending.gd")
+const Tutorial := preload("res://scripts/ui/tutorial.gd")
+const Prologue := preload("res://scripts/world/prologue.gd")
+const Village := preload("res://scripts/world/village.gd")
+const RescueOwl := preload("res://scripts/world/rescue_owl.gd")
+
+
+## HP restored after each beaten group of enemies.
+const WAVE_CLEAR_HEAL := 20
+
+var mode := GameMode.PLAYING
+var _mode_time := 0.0
+var _mode_before_tree := GameMode.PLAYING
+var _tree_closed_at := 0
 var haus: Haus
-var world: Node3D
-var fx: Node3D
-var stone: Dinge.Stone
-var boss: Boss
-var fires: Array[Dinge.Fire] = []
-var chests: Array[Dinge.Chest] = []
-var feathers: Array[Dinge.Feather] = []
-var people: Array[Dorfbewohner] = []
-## Lager: id -> {data, at, alive: Array, out: bool}
-var camps := {}
-var playing := false
-var ready_done := false
-var _music: AudioStreamPlayer
-var _tune := ""
-var _tick := 0.0
-var _save_wait := 60.0
-var _place := ""
-var _dead := false
-var _spots := {}
+var ending: CanvasLayer   # scripts/ui/ending.gd
+var _ending_due := false   # last boss just fell, the ending is about to open
+var tutorial: CanvasLayer   # scripts/ui/tutorial.gd
+var prologue: Node3D   # scripts/world/prologue.gd, null outside of it
+var village: Node3D   # scripts/world/village.gd, null outside of it
+var _pick_stage := 1      # game over: stage the next run starts at
+var _game_over_title := "GAME OVER"
+var _daily_end: Array = []   # daily stage over: [choice of the confirm button, the other one]
+var _after_difficulty := Callable()   # what the chosen difficulty was asked for
 
 
 func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS
-	get_tree().auto_accept_quit = false
-	hud = Hud.new()
-	hud.main = self
-	add_child(hud)
-	hud.loading(true)
-	apply_options()
-	await get_tree().process_frame
-	await get_tree().process_frame
-	world = Node3D.new()
-	world.process_mode = Node.PROCESS_MODE_PAUSABLE
-	add_child(world)
-	haus = Haus.new()
-	world.add_child(haus)
-	fx = Node3D.new()
-	world.add_child(fx)
+	Engine.time_scale = 1.0
+	set_process(false)
+	set_process_unhandled_input(false)
+	haus = Haus.keep
+	if haus == null:
+		await _build_house()
+	Flat.enter(player.plane)
+	haus.player = player
 	GameFeel.fx_root = fx
-	player = Player.new()
-	world.add_child(player)
-	camera = FollowCamera.new()
-	world.add_child(camera)
+	GameFeel.camera = camera
 	camera.target = player
 	player.camera = camera
-	GameFeel.camera = camera
-	GameFeel.player = player
-	haus.player = player
+	set_process(true)
+	set_process_unhandled_input(true)
 	hud.player = player
-	player.died.connect(_lost)
-	Game.level_up.connect(_level_up)
-	_music = AudioStreamPlayer.new()
-	add_child(_music)
-	player.global_position = Haus.p(2.75, 6.9, 0.4)
-	# Die Physik kennt das Haus erst nach einem Schritt.
-	await get_tree().physics_frame
-	await get_tree().physics_frame
-	_populate()
-	_put_at_fire(Game.last_fire)
-	for i in 4:
-		await get_tree().physics_frame
-	camera.snap()
-	await get_tree().physics_frame
-	ready_done = true
-	hud.loading(false)
-	apply_options()
-	hud.show_title()
-	get_tree().paused = true
-	music("title")
+	hud.director = director
+	director.player = player
+	director.camera = camera
+	director.setup()
+	player.set_physics_process(true)
 
-
-# --- Aufbau -----------------------------------------------------------------
-
-## Fester, freier Boden nahe einem Ort. top = oben auf Möbeln.
-func spot(at: Array, f: String, top := false) -> Vector3:
-	var key := "%s%s%s" % [at, f, top]
-	if _spots.has(key):
-		return _spots[key]
-	var out := Haus.p(at[0], at[1], Haus.ground(at[0], at[1]) if f == "A" else Haus.FLOOR_Z[f] + 0.05)
-	for i in 90:
-		var off := Vector2.from_angle(i * 2.4) * 0.045 * sqrt(i) * (1.6 if f == "A" else 1.0)
-		var x: float = at[0] + off.x * 2.2
-		var y: float = at[1] + off.y * 2.2
-		var floor_z: float = Haus.ground(x, y) if f == "A" else Haus.FLOOR_Z[f]
-		var from: float = floor_z + (2.0 if f != "K" else 1.75)
-		if f == "D":
-			from = floor_z + 1.6
-		if not top:
-			from = floor_z + 1.0
-		var ray := PhysicsRayQueryParameters3D.create(Haus.p(x, y, from), Haus.p(x, y, floor_z - 0.5), 1)
-		var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-		if not hit or hit.normal.y < 0.85:
-			continue
-		var z := Haus.to_house(hit.position).z
-		if not top and absf(z - floor_z) > (0.3 if f == "A" else 0.14):
-			continue
-		if top and z - floor_z < 0.3:
-			continue
-		if _free(hit.position, 0.5) and (top or not _covered(hit.position)):
-			out = hit.position
-			break
-	_spots[key] = out
-	return out
-
-
-## Steckt der Punkt in einem Möbel? Innen sind die Netze hohl.
-func _covered(at: Vector3) -> bool:
-	var ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.5, at + Vector3.UP * 12.0, 1)
-	return not get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
-
-
-func _free(at: Vector3, r: float) -> bool:
-	var q := PhysicsShapeQueryParameters3D.new()
-	var s := CapsuleShape3D.new()
-	s.radius = r
-	s.height = 1.9
-	q.shape = s
-	q.transform.origin = at + Vector3(0, 1.35, 0)
-	q.collision_mask = 1
-	return get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
-
-
-func _populate() -> void:
-	for d: Dictionary in Orte.FIRES:
-		var f := Dinge.Fire.new()
-		f.id = d.id
-		f.title = d.name
-		f.lit = Game.fires.has(d.id)
-		world.add_child(f)
-		f.global_position = spot(d.at, d.f)
-		fires.append(f)
-	for d: Dictionary in Orte.CHESTS:
-		var c := Dinge.Chest.new()
-		c.data = d
-		c.open = Game.chests.has(d.id)
-		world.add_child(c)
-		c.global_position = spot(d.at, d.f, d.get("top", false))
-		c.rotation.y = randf() * TAU
-		chests.append(c)
-	for i in Orte.FEATHERS.size():
-		if Game.feathers.has(str(i)):
-			continue
-		var d: Array = Orte.FEATHERS[i]
-		var f := Dinge.Feather.new()
-		f.id = str(i)
-		world.add_child(f)
-		f.global_position = spot([d[0], d[1]], d[2], true)
-		feathers.append(f)
-	for d: Dictionary in Orte.PEOPLE:
-		var n := Dorfbewohner.new()
-		n.data = d
-		world.add_child(n)
-		n.global_position = spot(d.at, d.f)
-		people.append(n)
-		_block(n.global_position)
-	for d: Dictionary in Orte.CAMPS:
-		camps[d.id] = {"data": d, "at": spot(d.at, d.f), "alive": [], "out": false}
-	_place_stone()
-
-
-func _block(at: Vector3) -> void:
-	var b := StaticBody3D.new()
-	b.collision_layer = 8
-	var c := CollisionShape3D.new()
-	var s := CylinderShape3D.new()
-	s.radius = 0.35
-	s.height = 1.8
-	c.shape = s
-	b.add_child(c)
-	world.add_child(b)
-	b.global_position = at + Vector3.UP * 0.9
-
-
-func _place_stone() -> void:
-	if stone:
-		stone.queue_free()
-		stone = null
-	if Game.chapter >= Kapitel.LIST.size():
+	if not VersusData.on():
+		Challenges.begin_stage(player, director)
+		player.died.connect(_on_player_died)
+	player.hit_landed.connect(_on_hit_landed)
+	director.group_met.connect(_on_group_met)
+	director.group_beaten.connect(_on_group_beaten)
+	director.boss_warning.connect(_on_boss_warning)
+	director.boss_spawned.connect(_on_boss_spawned)
+	director.enemy_killed.connect(_on_enemy_killed)
+	tree.closed.connect(_close_tree)
+	GameState.build_changed.connect(func() -> void: player.refresh_stats())
+	GameState.prof_up.connect(_on_prof_up)
+	GameState.skill_learned.connect(_on_skill_learned)
+	tutorial = Tutorial.new()
+	tutorial.name = "Tutorial"
+	tutorial.main = self
+	add_child(tutorial)
+	menu.tutorial_pressed.connect(func() -> void:
+		tutorial.toggle()
+		_set_paused(false))
+	ending = Ending.new()
+	ending.name = "Ending"
+	add_child(ending)
+	ending.finished.connect(_on_ending_finished)
+	menu.ending_requested.connect(func() -> void: ending.open(true))
+	menu.prologue_requested.connect(_start_prologue)
+	menu.tree_requested.connect(func() -> void:
+		_set_paused(false)
+		_open_tree())
+	menu.start_pressed.connect(_on_start_pressed)
+	# Behind a menu the HUD, story card and touch buttons would only make it
+	# hard to read.
+	menu.screen_changed.connect(func(which: String) -> void:
+		hud.visible = which == ""
+		touch.set_shown(which == "")
+		if village:
+			village.show_prompt(which == ""))
+	menu.resume_pressed.connect(func() -> void: _set_paused(false))
+	menu.restart_pressed.connect(func() -> void:
+		# Pause menu "Neuer Run": same stage picker as after a death.
+		# (Not in co-op: the host's stage is everyone's stage.)
+		if Net.is_coop():
+			return
+		if StageData.prologue:
+			_finish_prologue(false)
+			return
+		if StageData.village:
+			_leave_village()
+			return
+		if Challenges.daily_running():
+			_leave_daily()
+			return
+		menu.close()
+		_freeze_world(false)
+		player.invulnerable = true
+		player.process_mode = Node.PROCESS_MODE_DISABLED
+		_set_mode(GameMode.GAME_OVER)
+		_mode_time = 1.5
+		_pick_stage = GameState.stage
+		_game_over_title = "NEUER RUN"
+		_show_game_over())
+	menu.wipe_pressed.connect(func() -> void:
+		GameState.reset()
+		_to_title())
+	menu.slot_chosen.connect(func(slot: int) -> void:
+		GameState.use_slot(slot)
+		GameState.ask_difficulty = GameState.difficulty == ""
+		_to_title())
+	menu.difficulty_chosen.connect(func(id: String) -> void:
+		GameState.set_difficulty(id)
+		_after_difficulty.call())
+	menu.daily_pressed.connect(func() -> void: _with_difficulty(_start_daily))
+	menu.stage_pressed.connect(func(stage: int) -> void:
+		_with_difficulty(func() -> void:
+			Challenges.stop_daily()
+			GameState.stop_village()
+			GameState.show_title = false
+			if GameState.prologue_due():
+				_start_prologue()   # the story begins with it
+			else:
+				_restart(false, stage)))
+	menu.village_pressed.connect(_enter_village)
+	menu.village_changed.connect(func() -> void:
+		player.refresh_stats()
+		if village:
+			village.refresh())
+	menu.quick_restart_pressed.connect(func() -> void: _restart(false))
+	menu.save_replaced.connect(_on_save_replaced)
+	menu.main = self
+	menu.test_changed.connect(_on_test_changed)
+	menu.test_undone.connect(func() -> void: _restart(false, GameState.stage))
+	Gamepad.ui = self
+	menu.pause_requested.connect(func() -> void: _set_paused(true))
+	if GameState.show_title:
+		_set_mode(GameMode.MENU)
+		get_tree().paused = true
+		Music.play("title")
+		menu.open("title")
+		if GameState.ask_difficulty:
+			_on_start_pressed()
+		GameState.ask_difficulty = false
 		return
-	var k: Dictionary = Kapitel.LIST[Game.chapter]
-	stone = Dinge.Stone.new()
-	stone.color = k.boss.accent
-	world.add_child(stone)
-	stone.global_position = spot(k.at, k.f)
-
-
-func reset_all() -> void:
-	Game.reset()
-	for id: String in camps:
-		_pack_camp(camps[id])
-	for f in fires:
-		f.light(Game.fires.has(f.id))
-	for n in chests + feathers + people:
-		n.queue_free()
-	for f in fires:
-		f.queue_free()
-	chests.clear()
-	feathers.clear()
-	people.clear()
-	fires.clear()
-	_end_boss()
-	_populate()
-	_put_at_fire("kamin")
-
-
-# --- Titel und Neustart -----------------------------------------------------
-
-func start(new_game: bool) -> void:
-	if new_game:
-		reset_all()
-	get_tree().paused = false
-	playing = true
-	hud.hide_title()
-	_place = ""
-	camera.snap()
-	if new_game or Game.fresh:
-		Game.fresh = false
-		hud.talk("", Kapitel.INTRO)
-	capture(true)
-
-
-func capture(on: bool) -> void:
-	if DisplayServer.get_name() != "headless":
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
-
-
-func _put_at_fire(id: String) -> void:
-	var f: Dinge.Fire = fires[0]
-	for q in fires:
-		if q.id == id:
-			f = q
-	var at := f.global_position + Vector3(0, 0.1, 1.7)
-	for i in 12:
-		var a := i * TAU / 12.0
-		var q := f.global_position + Vector3(sin(a), 0, cos(a)) * 1.9
-		if _free(q + Vector3.UP * 0.1, 0.4) and _has_floor(q):
-			at = q + Vector3.UP * 0.1
-			break
-	player.global_position = at
-	player.safe_spot = at
-	player.velocity = Vector3.ZERO
-	player.state = Player.State.NORMAL
-	player.hp = Game.max_hp()
-	player.energy = 100.0
-	player.stamina = Game.max_stamina()
-	player.posture = PlayerData.GUARD.posture
-	player.broken = 0.0
-	player.lock_target = null
-	player.collision_mask = 1 | 4 | 8
-	var d := f.global_position - at
-	player.rotation.y = atan2(-d.x, -d.z)
-	camera.yaw = player.rotation.y
-	camera.pitch = -0.22
-	camera.snap()
-
-
-func _has_floor(at: Vector3) -> bool:
-	var ray := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.8, at + Vector3.DOWN * 0.8, 1)
-	return not get_world_3d().direct_space_state.intersect_ray(ray).is_empty()
-
-
-func _lost() -> void:
-	if _dead:
+	if not StageData.prologue:
+		GameState.learn_all()
+	if StageData.village:
+		Music.play("title")
+	else:
+		Music.play_stage(GameState.stage)
+	player.skills.mode_started.connect(func(n: String) -> void: hud.banner(n, "Evolution aktiviert!"))
+	if StageData.prologue:
+		prologue = Prologue.new()
+		prologue.main = self
+		prologue.finished.connect(_finish_prologue.bind(true))
+		add_child(prologue)
 		return
-	_dead = true
-	hud.title("Gefallen", "Das Feuer ruft die Wacht zurück", 3.2)
-	await get_tree().create_timer(3.0, false).timeout
-	_end_boss()
-	_reset_camps()
-	_put_at_fire(Game.last_fire)
-	_dead = false
-
-
-func _level_up() -> void:
-	if not playing:
+	if StageData.village:
+		village = Village.new()
+		village.main = self
+		village.talk.connect(_on_village_talk)
+		village.leave.connect(_leave_village)
+		add_child(village)
+		hud.banner("ASCHEHEIM", VillageData.arrival(), 4.0)
 		return
-	player.hp = Game.max_hp()
-	hud.title("Stufe %d" % Game.level, "Mehr Leben, mehr Schaden", 2.2)
-	Sfx.play("level", 1.0)
-	Warnkreis.wave(player.global_position, 6.0, 0.8, Color(1.0, 0.85, 0.4))
+	_story_intro()
 
 
-# --- Jede Weile -------------------------------------------------------------
+## Auch hinter Menüs: Dann ist die Maus wieder ein Zeiger.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED and DisplayServer.get_name() != "headless":
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
 
 func _process(delta: float) -> void:
-	if not ready_done or get_tree().paused:
+	_mode_time += delta
+	if mode in [GameMode.PLAYING, GameMode.BOSS_WARNING]:
+		GameState.stats.time += delta
+	# Polled (not an event) so the touch "BAUM" button works too. Short guard
+	# so the key that closed the tree doesn't reopen it in the same frame.
+	if Input.is_action_just_pressed("map") and menu.screen == "" and not get_tree().paused and mode in [GameMode.PLAYING, GameMode.BOSS_WARNING]:
+		_set_paused(true)
+		if menu.screen == "pause":
+			menu.open("plan")
+	if not VersusData.on() and Input.is_action_just_pressed("skill_tree") and Time.get_ticks_msec() - _tree_closed_at > 300:
+		_open_tree()
+	hud.tree_news = tree.news != ""
+	touch.tree_news = hud.tree_news
+	_mouse()
+	haus.gloom = move_toward(haus.gloom, 1.0 if MapGen.dark else 0.0, delta * 1.5)
+
+
+## Runs `then`, but asks for the difficulty first if this save has none yet.
+## Guests play the host's difficulty; they are asked when they start alone.
+func _with_difficulty(then: Callable) -> void:
+	if GameState.difficulty != "" or Net.is_guest():
+		then.call()
 		return
-	Game.playtime += delta
-	_save_wait -= delta
-	if _save_wait <= 0.0:
-		_save_wait = 60.0
-		Game.save()
-	_tick -= delta
-	if _tick > 0.0:
+	_after_difficulty = then
+	menu.open("difficulty")
+
+
+## Another save (or none): back to the title screen.
+func _to_title() -> void:
+	GameState.stop_prologue()
+	GameState.show_title = true
+	_reload()
+
+
+func _on_start_pressed() -> void:
+	_with_difficulty(_start_game)
+
+
+func _start_game() -> void:
+	GameState.show_title = false
+	if GameState.prologue_due() and not Net.in_room():
+		_start_prologue()
 		return
-	_tick = 0.2
-	var at := player.global_position
-	for id: String in camps:
-		_camp(camps[id], at)
-	for f in fires:
-		if not f.lit and f.global_position.distance_to(at) < 4.5 and _fire_open(f.id):
-			f.light(true)
-			Game.fires[f.id] = true
-			hud.title("Wachfeuer entzündet", f.title, 2.4)
-			Sfx.play("bell")
-			Game.save()
-	for f in feathers.duplicate():
-		if f.global_position.distance_to(at) < 1.9:
-			feathers.erase(f)
-			f.queue_free()
-			Game.feathers[f.id] = true
-			Sfx.play("pickup", 1.0)
-			var n: int = Game.feathers.size()
-			hud.toast("Miras Feder %d / %d" % [n, Orte.FEATHERS.size()] + ("   Mehr Ausdauer!" if n % 3 == 0 else ""))
-			Game.changed.emit()
-	if stone:
-		stone.ready_now = _stone_ready() and boss == null
-	if boss and is_instance_valid(boss) and boss.is_alive() and boss.global_position.distance_to(at) > 75.0:
-		_end_boss()
-		hud.toast("Der Siegelstein schließt sich wieder")
-	var place := Haus.place(at)
-	if place != _place:
-		_place = place
-		var f := Haus.floor_at(at)
-		hud.place(place, Haus.FLOOR_NAMES.get(f, "Draußen"))
-	_choose_music()
-	hud.prompt(_near_text())
+	GameState.learn_all()
+	menu.close()
+	get_tree().paused = false
+	_set_mode(GameMode.PLAYING)
+	Music.play_stage(GameState.stage)
+	Sfx.play("levelup", 1.0)
+	_story_intro()
 
 
-func _fire_open(id: String) -> bool:
-	for d: Dictionary in Orte.FIRES:
-		if d.id == id:
-			return Game.chapter >= d.get("chapter", 0)
-	return true
+## The prologue has its own map: everything starts over on it.
+func _start_prologue() -> void:
+	GameState.start_prologue()
+	_reload()
 
 
-func music(tune: String) -> void:
-	if tune == _tune:
+func _finish_prologue(played: bool) -> void:
+	GameState.finish_prologue(played)
+	_reload()
+
+
+## Off to the village: after a stage, after a fall or from the world map.
+func _enter_village() -> void:
+	if Net.in_room() or StageData.village or GameState.prologue_due() or _ending_due:
 		return
-	_tune = tune
-	_music.stream = load("res://assets/music/%s.ogg" % tune)
-	_music.stream.loop = true
-	_music.volume_db = -13.0 + linear_to_db(maxf(0.001, float(Game.options.music)))
-	_music.play()
+	if mode == GameMode.GAME_OVER:
+		GameState.new_run(_pick_stage)
+	elif mode == GameMode.VICTORY and not Demo.is_last_stage(GameState.stage):
+		GameState.next_stage()
+	GameState.show_title = false
+	GameState.learn_all()
+	GameState.start_village()
+	_reload()
 
 
-func _choose_music() -> void:
-	var f := Haus.floor_at(player.global_position)
-	var by_floor: String = {"K": "desert", "E": "village", "O": "harbor", "D": "rift"}.get(f, "forest")
-	if boss and is_instance_valid(boss):
-		by_floor = {"K": "desert_boss", "E": "village_boss" if Game.chapter == 0 else "harbor_boss", "D": "rift_boss"}.get(f, "forest_boss")
-	music(by_floor)
+## ... and on to the stage of the story.
+func _leave_village() -> void:
+	GameState.stop_village()
+	GameState.save_progress()
+	_reload()
 
 
-# --- Lager ------------------------------------------------------------------
-
-func _camp(c: Dictionary, at: Vector3) -> void:
-	var d: Vector3 = c.at - at
-	var near := Vector2(d.x, d.z).length() < NEAR and absf(d.y) < 16.0
-	if not c.out and near and not Game.cleared.has(c.data.id) and boss == null and _camp_open(c.data):
-		c.out = true
-		var types: Array = c.data.types
-		for i in types.size():
-			var a := TAU * i / types.size() + 0.6
-			var r: float = c.data.r
-			var p := spot([c.data.at[0] + sin(a) * r, c.data.at[1] + cos(a) * r], c.data.f)
-			if absf(p.y - c.at.y) > 6.0:
-				p = c.at
-			var e := spawn_enemy(types[i], c.data.level, p + Vector3.UP * 0.1)
-			c.alive.append(e)
-			e.died.connect(_camp_loss.bind(c))
-			e.noticed.connect(func() -> void:
-				for q in c.alive:
-					if is_instance_valid(q) and q.is_alive():
-						q.wake())
-	elif c.out and (Vector2(d.x, d.z).length() > FAR or absf(d.y) > 24.0):
-		_pack_camp(c)
-
-
-## Lager am Dachboden erst, wenn die Geschichte dort ist.
-func _camp_open(d: Dictionary) -> bool:
-	return d.f != "D" or Game.chapter >= 4
-
-
-func spawn_enemy(type: String, level: int, at: Vector3) -> Enemy:
-	var e := Enemy.new()
-	e.setup(type, player, level)
-	e.position = at
-	world.add_child(e)
-	e.died.connect(_reward)
-	return e
-
-
-func _reward(e: Enemy) -> void:
-	var k := 1.0 + 0.22 * (e.level - 1)
-	Game.ember += roundi(e.data.ember * k * randf_range(0.8, 1.2))
-	if randf() < 0.05 and not e is Boss:
-		Game.steel += 1
-		hud.toast("+1 Glutstahl")
-	Game.add_xp(e.data.xp * k)
-
-
-func _camp_loss(e: Enemy, c: Dictionary) -> void:
-	c.alive.erase(e)
-	if not c.alive.is_empty():
+func _on_village_talk(who: Dictionary) -> void:
+	if mode != GameMode.PLAYING or get_tree().paused or menu.screen != "":
 		return
-	c.out = false
-	var id: String = c.data.id
-	Game.cleared[id] = true
-	Game.ember += 10 + 6 * int(c.data.level)
-	Sfx.play("victory", 1.0)
-	hud.title("Lager besiegt", _camp_progress(id), 2.2)
-	if id in TILO_CAMPS and Game.tilo == 1:
-		Game.tilo_camps[id] = true
-	if _stone_ready() and id in Kapitel.LIST[Game.chapter].camps:
-		hud.toast("Der Siegelstein ist wach: %s" % Kapitel.LIST[Game.chapter].region)
-	Game.changed.emit()
-	Game.save()
+	touch.release_all()
+	_release_actions()
+	_freeze_world(true)
+	menu.open_village(who)
+	Sfx.play("pick", 1.1)
 
 
-func _camp_progress(id: String) -> String:
-	if Game.chapter < Kapitel.LIST.size() and id in Kapitel.LIST[Game.chapter].camps:
-		var n := _camps_done()
-		return "%d von %d rund um den Siegelstein" % [n, Kapitel.LIST[Game.chapter].camps.size()]
-	return "Hier ist es wieder ruhig"
+## A full-screen scene of the story covers the game: nothing to play or press.
+func hide_for_scene() -> void:
+	touch.release_all()
+	_release_actions()
+	hud.visible = false
+	touch.set_shown(false)
+	menu.overlay_open = true
+	player.process_mode = Node.PROCESS_MODE_DISABLED
 
 
-func _pack_camp(c: Dictionary) -> void:
-	for e in c.alive:
-		if is_instance_valid(e):
-			e.remove_from_group("enemies")
-			e.queue_free()
-	c.alive.clear()
-	c.out = false
+## Chapter card at the start of a stage (same for everyone in co-op).
+func _story_intro() -> void:
+	if Challenges.daily_running():
+		var d: Dictionary = StageData.daily
+		var rules := []
+		for rule: Dictionary in [ChallengeData.HARD[d.hard], ChallengeData.TWIST[d.twist]]:
+			rules.append("%s: %s" % [Lang.t(rule.name), Lang.t(rule.desc)])
+		if SealData.hint_line() != "":
+			rules.append(Lang.t(SealData.hint_line()))
+		hud.story(Lang.t("Tagesstage %s  ·  %s") % [ChallengeData.day_text(d.day), Lang.t(StageData.theme(GameState.stage).name)], rules + [director.start_text()], 9.0)
+		return
+	var hint := [] if SealData.hint_line() == "" else [Lang.t(SealData.hint_line())]
+	hud.story(StageData.chapter_title(GameState.stage), StageData.story_intro(GameState.stage) + hint + [Lang.t(director.start_text())], 9.0)
 
 
-## Nach dem Ausruhen stehen die Masken wieder auf, außer denen des Kapitels.
-func _reset_camps() -> void:
-	var keep: Array = Kapitel.LIST[Game.chapter].camps if Game.chapter < Kapitel.LIST.size() else []
-	for id: String in camps:
-		_pack_camp(camps[id])
-		if not id in keep and not (id in TILO_CAMPS and Game.tilo == 1):
-			Game.cleared.erase(id)
+## Erinnerungssplitter from a Leerenkristall. Only the player who took the
+## crystal sees it (crystals are per player). Nothing if all are found.
+func show_memory() -> void:
+	var m := GameState.find_memory()
+	if m.is_empty():
+		return
+	var list := StoryData.memory_list(m[0])
+	var lines := [String(list[m[1]][1])]
+	if GameState.memories.size() == 1:
+		lines.append("Nachzulesen im Pausenmenü unter Chronik")
+	hud.story("%s %d / %d  ·  %s" % [Lang.t("Erinnerungssplitter"), m[1] + 1, list.size(), Lang.t(list[m[1]][0])], lines, 7.0)
 
 
-# --- Kapitel und Bosse ------------------------------------------------------
-
-func _camps_done() -> int:
-	var n := 0
-	if Game.chapter < Kapitel.LIST.size():
-		for id: String in Kapitel.LIST[Game.chapter].camps:
-			n += 1 if Game.cleared.has(id) else 0
-	return n
-
-
-func _stone_ready() -> bool:
-	return Game.chapter < Kapitel.LIST.size() and Game.talked and _camps_done() == Kapitel.LIST[Game.chapter].camps.size()
-
-
-func _touch_stone() -> void:
-	var k: Dictionary = Kapitel.LIST[Game.chapter]
-	boss = Boss.new()
-	boss.setup_boss(k.boss, player)
-	var at := stone.global_position
-	var away := at - player.global_position
-	for i in 14:       # am liebsten hinter dem Stein, gegenüber der Wacht
-		var a := atan2(away.x, away.z) + ceili(i / 2.0) * (1 if i % 2 else -1) * TAU / 14.0
-		var q := at + Vector3(sin(a), 0, cos(a)) * 6.5
-		if q.distance_to(player.global_position) > 5.0 and _free(q + Vector3.UP * 0.3, 0.7) and _has_floor(q):
-			at = q
-			break
-	boss.position = at + Vector3.UP * 0.2
-	world.add_child(boss)
-	player.lock_target = boss
-	boss.calls.connect(_boss_calls)
-	boss.died.connect(_boss_down)
-	boss.died.connect(_reward)
-	for id: String in camps:
-		_pack_camp(camps[id])
-	Sfx.play("bell", 0.7)
-	GameFeel.shake(0.5)
-	hud.title(k.boss.name, k.boss.title, 3.0)
-	hud.say(k.boss.name, k.greet)
+## Pause menu (Esc / II button). Only while actually playing.
+func _set_paused(on: bool) -> void:
+	if on:
+		if prologue != null and prologue.night != null:
+			return
+		if mode not in [GameMode.PLAYING, GameMode.BOSS_WARNING] or get_tree().paused or menu.screen != "":
+			return
+		touch.release_all()
+		_release_actions()
+		Engine.time_scale = 1.0
+		_freeze_world(true)
+		menu.open("pause")
+		Sfx.play("pick", 1.0)
+	else:
+		if menu.screen not in ["pause", "controls", "achievements", "coop", "challenges", "chronicle", "save", "confirm_run", "options", "slots", "versus", "village", "test", "plan", "map"]:
+			return
+		menu.close()
+		_freeze_world(false)
+		if village:
+			village.resume()
 
 
-func _boss_calls(n: int) -> void:
-	for i in n:
-		var a := randf() * TAU
-		var q := boss.global_position + Vector3(sin(a), 0, cos(a)) * 4.0
-		if not _free(q + Vector3.UP * 0.3, 0.45) or not _has_floor(q):
-			q = boss.global_position + boss.facing() * 2.0
-		var e := spawn_enemy(["grunt", "runner", "flyer"].pick_random(), maxi(1, boss.level - 2), q + Vector3.UP * 0.2)
-		e.awake = true
+func _release_actions() -> void:
+	for a in ["move_forward", "move_back", "move_left", "move_right", "attack", "jump", "dash", "guard", "ultimate", "switch_style"] + _skill_actions():
+		Input.action_release(a)
+	Gamepad.release_all()
 
 
-func _boss_down(_e: Enemy) -> void:
-	var k: Dictionary = Kapitel.LIST[Game.chapter]
-	boss = null
-	for e: Enemy in get_tree().get_nodes_in_group("enemies"):
-		e.take_hit(9999.0, Vector3.UP * 4.0)
-	GameFeel.shake(0.8)
+func _set_mode(m: GameMode) -> void:
+	mode = m
+	_mode_time = 0.0
+
+
+# ---------------------------------------------------------------------------
+# Events
+# ---------------------------------------------------------------------------
+
+## Mastery level up: popup, and a banner for everything it unlocks.
+func _on_prof_up(id: String, new_level: int) -> void:
+	if not is_instance_valid(player):
+		return
+	GameFeel.text_popup(over(player, 135), Lang.t("%s  Meisterung %d") % [MasteryData.discipline_name(id, new_level), new_level], Color(0.6, 0.9, 1.0))
+	Sfx.play("pick", 1.6)
+	player.refresh_stats()
+	var from := Lang.t("%s Stufe %d: %s")
+	for i in MasteryData.PERKS[id].size():
+		var m: Dictionary = MasteryData.PERKS[id][i]
+		if m.has("element") and new_level > int(m.lvl) and new_level in MasteryData.element_levels(int(m.lvl)):
+			hud.banner(Lang.t(m.name).to_upper(), Lang.t("Stufe %d von 3") % GameState.ras_element_rank(m.element), 4.0)
+			tree.announce(tree.perk_id(id, i))
+		if int(m.lvl) != new_level:
+			continue
+		var text: String = m.desc
+		if id == "flight" and new_level == MasteryData.FLIGHT_LEVEL:
+			text = "Neue Tasten links: ↑ / ↓" if GameInput.touch_ui() else Lang.t("%s = hoch, %s = runter") % [SkillData.key_label("fly_up"), SkillData.key_label("fly_down")]
+		if m.has("evo") and GameState.evolution != m.evo:
+			text = Lang.t("Neue Evolution, wähle sie im Skilltree")
+		hud.banner(Lang.t(m.name).to_upper(), from % [MasteryData.discipline_name(id, new_level), new_level, Lang.t(text)], 4.0)
+		tree.announce(tree.perk_id(id, i))
+	for i in WeaveData.CROSSINGS.size():
+		var c: Array = WeaveData.CROSSINGS[i]
+		var needs := {WeaveData.STRANDS[c[0]]: int(c[2]), WeaveData.STRANDS[c[1]]: int(c[3])}
+		if needs.get(id, -1) == new_level and GameState.crossing_open(i):
+			_announce_crossing(i)
+
+
+## A crossing of the Skilltree has opened.
+func _announce_crossing(i: int) -> void:
+	var c: Array = WeaveData.CROSSINGS[i]
+	hud.banner(Lang.t(c[5]).to_upper(), "Neue Fusion, lege sie im Skilltree auf eine Taste" if WeaveData.is_fusion(i) else c[6], 4.0)
+	tree.announce("cross:%d" % i)
+
+
+## A base skill was learned.
+func _on_skill_learned(id: String) -> void:
+	if not is_instance_valid(player):
+		return
+	for b: Array in SkillData.SKILL_BUTTONS:
+		if b[1] == id:
+			hud.banner(Lang.t(SkillData.SKILLS[id].name).to_upper(), Lang.t("Neuer Skill, %s") % (Lang.t("neue Taste rechts") if GameInput.touch_ui() else Lang.t("Taste %s") % SkillData.key_label(b[0])), 4.0)
+	Sfx.play("levelup", 0.9)
+	tree.announce("base:" + id)
+
+
+func _on_hit_landed(_target: Node, damage: int, crit: bool) -> void:
+	hud.register_hit(damage, crit)
+	if StageData.peaceful() or VersusData.on():
+		return   # straw puppets make no records
+	GameState.stats.combo = maxi(GameState.stats.combo, hud.hits())
+	Achievements.best("combo", hud.hits())
+
+
+func _on_enemy_killed(e: Enemy) -> void:
+	GameState.kills += 1
+	GameState.stats.kills += 1
+	Achievements.add("kills")
+	Sfx.play("enemy_die")
+	player.add_overdrive(player.stats.overdrive_per_kill)
+	player.skills.on_kill(e.gp)
+	if int(e.data.xp) > 0:
+		_drop_xp(over(e, 40), int(e.data.xp))
+		if Economy.counts():
+			_drop_embers(over(e, 40), Economy.ember_drop(int(e.data.xp)))
+			if e.elite or e.type_key == "boss":
+				give_material(EconomyData.MATS_BOSS if e.type_key == "boss" else EconomyData.MATS_ELITE, over(e, 110))
+	if e.type_key == "boss":
+		_on_boss_defeated()
+
+
+func _on_group_met(index: int) -> void:
+	show_group(index)
+
+
+## The line of the story that belongs to a group. Also called on a guest, so
+## everyone reads it in their own language.
+func show_group(index: int) -> void:
+	if not Challenges.daily_running() and mode == GameMode.PLAYING and not is_instance_valid(hud.boss):
+		hud.banner(StageData.wave_line(GameState.stage, index, director.groups.layout.arenas.size()), "", 3.0)
+
+
+## On the host and on every guest.
+func _on_group_beaten(index: int) -> void:
+	Achievements.add("waves")
+	var ready := Economy.work(1)
+	_vacuum_orbs()
+	var healed := int(WAVE_CLEAR_HEAL * DifficultyData.val("heal") * StageData.mod("wave_heal"))
+	player.heal(healed)
+	if not director.in_arena():
+		hud.banner("GESCHAFFT", Lang.t("+%d HP  ·  %s") % [healed, Lang.t(director.way_text())] if healed > 0 else director.way_text())
+	_weapon_ready(ready)
+	# Proficiency XP only saves on level-ups otherwise; don't lose a
+	# group's worth of training when the browser tab is closed.
+	GameState.save_progress()
+
+
+## The Schmelzofen has finished one. Kept off the banner, that tells the way.
+func _weapon_ready(weapon: String) -> void:
+	if weapon != "":
+		GameFeel.text_popup(over(player, 150), Lang.t("Im Dorf fertig: %s") % Lang.t(weapon), EconomyData.EMBER)
+
+
+func _on_boss_warning() -> void:
+	_set_mode(GameMode.BOSS_WARNING)
+	hud.warning()
+	Sfx.play("warning", 1.0)
+	Music.play_boss(GameState.stage)
+	GameFeel.shake(4.0)
+
+
+func _on_boss_spawned(boss: Enemy) -> void:
+	_set_mode(GameMode.PLAYING)
+	hud.boss = boss
+	SealData.boss_bar(0, boss.bars.size())
+	hud.banner(Lang.t(boss.display_name).to_upper(), Lang.t(boss.title) + "  ·  " + Lang.t(boss.def.line), 4.0)
+	boss.bar_changed.connect(func(i: int) -> void:
+		SealData.boss_bar(i, boss.bars.size())
+		var bar: Dictionary = boss.bars[i]
+		hud.banner(String(bar.get("label", "NÄCHSTE LEBENSLEISTE")), String(bar.get("line", "")), 3.2))
+
+
+func _on_boss_defeated() -> void:
+	var daily := Challenges.finish_daily() if Challenges.daily_running() else {}
+	var results := Challenges.finish_stage()
+	Achievements.add("bosses")
+	_weapon_ready(Economy.work(EconomyData.BOSS_STEPS))
+	if daily.is_empty():
+		Achievements.best("beaten", GameState.stage)
+	if Net.is_coop():
+		Achievements.add("coop_bosses")
+	_set_mode(GameMode.VICTORY)
+	GameState.stats.bosses += 1
+	GameState.save_progress()
+	hud.boss = null
+	_vacuum_orbs()
+	Music.stop(0.8)
+	GameFeel.shake(16.0)
+	# Dramatic slow motion
+	Engine.time_scale = 0.3
+	await get_tree().create_timer(1.0, true, false, true).timeout
 	Engine.time_scale = 1.0
-	Sfx.play("victory", 0.8)
-	hud.title(k.boss.name + " ist gefallen", "Der Siegelstein gehört wieder dem Orden", 3.5)
-	Game.chapter += 1
-	Game.bosses += 1
-	Game.talked = false
-	Game.steel += 2 + Game.bosses
-	if k.skill != "" and not Game.has_skill(k.skill):
-		Game.skills.append(k.skill)
-	player.heal(1.0)
-	Game.changed.emit()
-	Game.save()
-	await get_tree().create_timer(2.6, false).timeout
-	var lines: Array = k.end.duplicate()
-	if k.skill != "":
-		var s: Dictionary = Kapitel.SKILLS[k.skill]
-		lines.append("Neuer Skill: %s. %s. Taste %s." % [s.name, s.text, GameInput.key(s.key)])
-	hud.talk("", lines)
-	_place_stone()
+	Sfx.play("victory", 1.0)
+	get_tree().call_group("watchfire", "light")
+	if not daily.is_empty():
+		_show_daily_won(daily)
+		return
+	_show_challenges(results)
+	if GameState.stage == EndingData.STAGE and not GameState.ending_seen:
+		_start_ending()
+		return
+	var story := StageData.victory_line(GameState.stage)
+	if Demo.is_last_stage(GameState.stage):
+		GameState.finish_demo()
+		_show_demo_end()
+		return
+	var sub := story + Lang.t("  ·  Level %d  ·  %d Gegner besiegt") % [GameState.level, GameState.kills]
+	if Net.is_guest():
+		# One line, no wrapping: the story line and the hint have to fit.
+		hud.overlay(Lang.t("STAGE %d GESCHAFFT!") % GameState.stage, story + Lang.t("  ·  Der Gastgeber startet die nächste Stage"), [])
+	else:
+		hud.overlay(Lang.t("STAGE %d GESCHAFFT!") % GameState.stage, sub, [["next", Lang.t("Nächste Stage") + _key("attack"), Color(0.4, 1.0, 0.6)]] + _village_button())
 
 
-func _end_boss() -> void:
-	if boss and is_instance_valid(boss):
-		boss.queue_free()
-		for e: Enemy in get_tree().get_nodes_in_group("enemies"):
-			e.remove_from_group("enemies")
-			e.queue_free()
-		for id: String in camps:
-			camps[id].alive.clear()
-			camps[id].out = false
-	boss = null
+## The stage's challenges under the victory screen, and the XP for new ones.
+func _show_challenges(results: Array) -> void:
+	var rows := []
+	var xp := 0
+	for r: Dictionary in results:
+		var gain := Challenges.reward(GameState.stage) if r.new else 0
+		xp += gain
+		rows.append([r.ok, r.name, r.desc, "+%d XP" % gain if gain > 0 else ""])
+	hud.overlay_rows = rows
+	if xp > 0:
+		_on_xp_collected(xp)
 
 
-## Was als Nächstes zu tun ist: [Text, Ort oder null]
-func quest() -> Array:
-	if Game.chapter >= Kapitel.LIST.size():
-		return ["Das Haus gehört der Wacht. Truhen, Federn und Lager warten noch.", null]
-	var k: Dictionary = Kapitel.LIST[Game.chapter]
-	if not Game.talked:
-		return ["Mit Oda am Kamin reden", people[0].global_position]
-	if boss and is_instance_valid(boss):
-		return ["%s besiegen" % k.boss.name, null]
-	if _stone_ready():
-		return ["Siegelstein berühren: %s" % k.region, stone.global_position]
-	var best = null
-	for id: String in k.camps:
-		if not Game.cleared.has(id):
-			var at: Vector3 = camps[id].at
-			if best == null or at.distance_to(player.global_position) < best.distance_to(player.global_position):
-				best = at
-	return ["Lager der Masken besiegen (%d/%d)" % [_camps_done(), k.camps.size()], best]
+## Daily stage won: time, days in a row, XP for the first win of the day.
+func _show_daily_won(r: Dictionary) -> void:
+	hud.overlay_rows = []
+	if int(r.xp) > 0:
+		_on_xp_collected(int(r.xp))
+	var parts := [Lang.t("Zeit %s") % ChallengeData.time_text(r.time)]
+	parts.append(Lang.t("Neue Bestzeit!") if r.record else Lang.t("Bestzeit %s") % ChallengeData.time_text(r.best))
+	if int(r.streak) > 1:
+		parts.append(Lang.t("%d Tage in Folge") % r.streak)
+	if int(r.xp) > 0:
+		parts.append("+%d XP" % r.xp)
+	_daily_end = ["daily_back", "daily_again"]
+	hud.overlay("TAGESSTAGE GESCHAFFT!", "  ·  ".join(parts), _daily_buttons())
 
 
-## Wohin der Wegweiser zeigt: über Stiege oder Haustür, wenn nötig.
-func waypoint(target: Vector3) -> Dictionary:
-	var a := Haus.floor_at(player.global_position)
-	var b := Haus.floor_at(target)
-	if a == b:
-		return {"at": target, "how": ""}
-	var i := Haus.FLOORS.find(a)
-	var j := Haus.FLOORS.find(b)
-	if b == "D" or a == "D":
-		var best: Dinge.Fire = null
-		for f in fires:
-			if f.lit and (best == null or f.global_position.distance_to(player.global_position) < best.global_position.distance_to(player.global_position)):
-				best = f
-		return {"at": best.global_position, "how": "Mira ruft man am Wachfeuer"}
-	if a == "" or (b == "" and a == "E"):
-		return {"at": Haus.p(4.75, -0.8, 0.35), "how": "Haustür"}
-	if b == "":
-		j = 1
-	if a == "E":
-		return {"at": Haus.p(6.75, 1.0, 0.5), "how": "Stiege hinauf"} if j > 1 else {"at": Haus.p(6.55, 2.04, 0.4), "how": "Kellertür"}
-	if a == "O":
-		return {"at": Haus.p(6.75, 2.0, 3.1), "how": "Stiege hinunter"}
-	return {"at": Haus.p(6.5, 0.9, -1.8) if j > i else target, "how": "Stiege hinauf"}
+## Daily stage over: back to the story or once more. The first button is the
+## one J / the controller's confirm button presses.
+func _daily_buttons() -> Array:
+	var labels := {"daily_back": ["Zur Story", Color(0.6, 0.8, 1.0)], "daily_again": ["Nochmal", Color(0.4, 1.0, 0.6)]}
+	var other := ""
+	if Gamepad.active:
+		other = "  (%s)" % Gamepad.command_label("back")
+	elif not GameInput.touch_ui():
+		other = "  (Esc)"
+	return [
+		[_daily_end[0], Lang.t(labels[_daily_end[0]][0]) + _key("attack"), labels[_daily_end[0]][1]],
+		[_daily_end[1], Lang.t(labels[_daily_end[1]][0]) + other, labels[_daily_end[1]][1]],
+	]
 
 
-# --- Reden, öffnen, ausruhen ------------------------------------------------
+## Starts today's random stage (from the challenge screen, or once more).
+func _start_daily() -> void:
+	if not Challenges.start_daily():
+		return
+	GameState.show_title = false
+	_reload()
 
-const TILO_CAMPS := ["o1", "o3", "o5"]
+
+func _leave_daily() -> void:
+	Challenges.stop_daily()
+	if GameState.prologue_due():
+		_start_prologue()
+	else:
+		_reload()
 
 
-func _near() -> Array:
-	var at := player.global_position
-	var best := 3.0
+func _reload() -> void:
+	Engine.time_scale = 1.0
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+## Stage 20 beaten for the first time: a moment to see the boss fall, then
+## the ending instead of the usual "geschafft" screen.
+func _start_ending() -> void:
+	_ending_due = true
+	hud.banner(Lang.t("STAGE %d GESCHAFFT!") % GameState.stage, StageData.victory_line(GameState.stage), 3.0)
+	await get_tree().create_timer(3.0).timeout
+	GameState.ending_seen = true
+	GameState.save_progress()
+	touch.release_all()
+	_release_actions()
+	_freeze_world(true)
+	ending.open()
+	_ending_due = false
+
+
+func _on_ending_finished(replay: bool) -> void:
+	if not replay:
+		_end_choice("next")
+		return
+	ending.close()
+	menu.open("chronicle")   # again: its tap guard starts over
+	if mode == GameMode.BOSS_WARNING or is_instance_valid(hud.boss):
+		Music.play_boss(GameState.stage)
+	else:
+		Music.play_stage(GameState.stage)
+
+
+## End of the demo: what the full version adds, and on with the demo stages.
+func _show_demo_end() -> void:
+	var buttons := []
+	if Demo.STORE_URL != "":
+		buttons.append(["store", Lang.t("Zur Vollversion") + ("  (%s)" % Gamepad.command_label("alt") if Gamepad.active else ""), Color(1.0, 0.85, 0.35)])
+	buttons.append(["next", Lang.t("Weiterspielen") + _key("attack"), Color(0.4, 1.0, 0.6)])
+	hud.overlay("DEMO GESCHAFFT!", "Die Vollversion: 25 Bosse, fünf Verwandlungen und Koop. Dein Fortschritt kommt mit.", buttons)
+
+
+func _on_player_died() -> void:
+	GameState.stats.deaths += 1
+	_set_mode(GameMode.GAME_OVER)
+	Music.stop(1.5)
+	Sfx.play("gameover", 1.0)
+	_mode_time = -RescueOwl.TIME   # no choice before the overlay is there
+	_sweep_embers()
+	GameState.save_progress()
+	await get_tree().create_timer(0.8).timeout
+	var owl := RescueOwl.new()
+	owl.player = player
+	add_child(owl)
+	await owl.done
+	if Challenges.daily_running():
+		_daily_end = ["daily_again", "daily_back"]
+		hud.overlay("GAME OVER", "Die Tagesstage bleibt bis Mitternacht  ·  Level und Skilltree bleiben", _daily_buttons())
+		return
+	GameState.best_stage = maxi(GameState.best_stage, GameState.stage)
+	_pick_stage = GameState.stage
+	_game_over_title = "GAME OVER"
+	_show_game_over()
+
+
+## "Ins Dorf" on the screens after a stage. Not in a co-op room: the host's
+## stage is everyone's stage.
+func _village_button() -> Array:
+	if Net.in_room() or GameState.prologue_due():
+		return []
+	return [["village", Lang.t("Ins Dorf") + ("  (↑)" if Gamepad.active else _key("fly_up")), EconomyData.EMBER, 210.0]]
+
+
+## Game over: on from the same stage, or choose another one on the world map.
+func _show_game_over() -> void:
+	var buttons := []
+	if GameState.best_stage > 1:
+		buttons.append(["pick_go", Lang.t("Ab Stage %d") % _pick_stage + _key("attack"), Color(0.4, 1.0, 0.6), 260.0])
+		buttons.append(["pick_map", Lang.t("Weltkarte") + _key("move_right"), Color(0.6, 0.8, 1.0), 260.0])
+	else:
+		buttons.append(["pick_go", Lang.t("Neuer Run") + _key("attack"), Color(0.4, 1.0, 0.6)])
+	buttons.append_array(_village_button())
+	hud.overlay(_game_over_title, Lang.t("Stage %d erreicht  ·  Level %d und Skilltree bleiben  ·  Start: %s") % [GameState.best_stage, GameState.level, StageData.stage_title(_pick_stage)], buttons)
+
+
+## Menüs halten das Spiel an.
+func _freeze_world(on: bool) -> void:
+	get_tree().paused = on
+	player.process_mode = Node.PROCESS_MODE_INHERIT
+
+
+## Another save was loaded: start over with it, on the title screen if the
+## player was there.
+func _on_save_replaced() -> void:
+	Engine.time_scale = 1.0
+	get_tree().paused = false
+	get_tree().reload_current_scene()
+
+
+# ---------------------------------------------------------------------------
+# XP & level-up
+# ---------------------------------------------------------------------------
+
+func _drop_xp(pos: Vector2, base_xp: int) -> void:
+	# Later stages give more XP, so the tree keeps filling up.
+	var total := int(round(base_xp * GameState.enemy_mult()))
+	var count := clampi(total / 3, 1, 6)
+	for i in count:
+		var orb := XpOrb.new()
+		orb.amount = total / count + (1 if i < total % count else 0)
+		orb.gp = pos
+		orb.collected.connect(_on_xp_collected)
+		fx.add_child(orb)
+
+
+func _drop_embers(pos: Vector2, total: int) -> void:
+	var count := clampi(total / 4, 1, 3)
+	for i in count:
+		var orb := XpOrb.new()
+		orb.ember = true
+		orb.amount = total / count + (1 if i < total % count else 0)
+		orb.gp = pos
+		orb.collected.connect(_on_embers_collected)
+		fx.add_child(orb)
+
+
+func _on_embers_collected(amount: int) -> void:
+	Sfx.play("orb", 1.35)
+	Economy.add_embers(amount)
+
+
+## Mira leaves nothing behind.
+func _sweep_embers() -> void:
+	for orb in fx.get_children():
+		if orb is XpOrb and orb.ember:
+			Economy.add_embers(orb.amount)
+			orb.queue_free()
+
+
+## Material of this region: strong enemies, bosses, treasures.
+func give_material(n: int, at: Vector2) -> void:
+	if not Economy.counts():
+		return
+	var region := (GameState.stage - 1) % EconomyData.MATERIALS.size()
+	Economy.add_material(region, n)
+	var m: Dictionary = EconomyData.MATERIALS[region]
+	GameFeel.text_popup(at, "+%d %s" % [n, Lang.t(m.name)], m.color)
+
+
+## Pulls every orb on the field to the player (after a group / the boss).
+func _vacuum_orbs() -> void:
+	for orb in fx.get_children():
+		if orb.has_signal("collected"):
+			orb.pull()
+
+
+func _on_xp_collected(amount: int) -> void:
+	Sfx.play("orb")
+	var gained := GameState.add_xp(amount)
+	if gained <= 0:
+		return
+	Sfx.play("levelup", 1.0)
+	GameInput.vibrate(60)
+	player.heal(10.0 * gained)
+	hud.banner(Lang.t("LEVEL %d") % GameState.level, "Mehr Schaden und Leben")
+	GameFeel.text_popup(over(player, 120), "LEVEL UP!", Color(0.6, 1.0, 0.7))
+
+
+func _skill_actions() -> Array:
 	var out := []
-	for n in people:
-		if n.global_position.distance_to(at) < best:
-			best = n.global_position.distance_to(at)
-			out = ["reden", n]
-	for c in chests:
-		if not c.open and c.global_position.distance_to(at) < minf(best, 2.4):
-			best = c.global_position.distance_to(at)
-			out = ["truhe", c]
-	if stone and stone.ready_now and stone.global_position.distance_to(at) < minf(best + 0.6, 3.0):
-		best = 0.0
-		out = ["stein", stone]
-	for f in fires:
-		if f.lit and f.global_position.distance_to(at) < minf(best, 2.6):
-			best = f.global_position.distance_to(at)
-			out = ["feuer", f]
+	for b: Array in SkillData.SKILL_BUTTONS:
+		out.append(b[0])
 	return out
 
 
-func _near_text() -> String:
-	if not player.is_alive() or player.talking:
-		return ""
-	var n := _near()
-	if n.is_empty():
-		return ""
-	var what: String = {"reden": "Reden", "truhe": "Öffnen", "stein": "Siegelstein berühren", "feuer": "Ausruhen und reisen"}[n[0]]
-	if n[0] == "reden":
-		what = "Mit %s reden" % n[1].data.name
-	return "%s   %s" % [GameInput.key("interact"), what]
-
-
-func interact() -> void:
-	var n := _near()
-	if n.is_empty() or not player.is_alive() or not player.is_on_floor():
+## Skilltree overlay (pauses the game). Allowed any time while playing.
+func _open_tree() -> void:
+	if VersusData.on() or mode not in [GameMode.PLAYING, GameMode.BOSS_WARNING] or get_tree().paused or menu.screen != "" or menu.overlay_open:
 		return
-	match n[0]:
-		"reden": _talk(n[1].data)
-		"truhe": _open(n[1])
-		"stein": _touch_stone()
-		"feuer": _rest(n[1])
+	_mode_before_tree = mode
+	_set_mode(GameMode.SKILL_TREE)
+	touch.release_all()
+	_release_actions()
+	Engine.time_scale = 1.0
+	_freeze_world(true)
+	menu.overlay_open = true
+	Sfx.play("pick", 1.2)
+	tree.open()
 
 
-func _open(c: Dinge.Chest) -> void:
-	c.set_open()
-	Game.chests[c.data.id] = true
-	Game.ember += int(c.data.ember)
-	Game.steel += int(c.data.steel)
-	Game.add_xp(12.0 + c.data.ember * 0.3)
-	Sfx.play("pickup", 0.8)
-	hud.toast("+%d Glut" % c.data.ember + ("   +%d Glutstahl" % c.data.steel if c.data.steel > 0 else ""))
-	Game.save()
+func _close_tree() -> void:
+	_tree_closed_at = Time.get_ticks_msec()
+	Input.action_release("skill_tree")
+	menu.overlay_open = false
+	_freeze_world(false)
+	_set_mode(_mode_before_tree)
+	player.refresh_stats()
 
 
-func _rest(f: Dinge.Fire) -> void:
-	for e: Enemy in get_tree().get_nodes_in_group("enemies"):
-		if e.awake and e.is_alive() and e.global_position.distance_to(player.global_position) < 25.0:
-			hud.toast("Nicht, solange Masken in der Nähe sind")
-			Sfx.play("no")
+# ---------------------------------------------------------------------------
+# Input
+# ---------------------------------------------------------------------------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
+		if not _daily_end.is_empty() and _mode_time > 1.5:
+			_end_choice(_daily_end[1])
 			return
-	Game.last_fire = f.id
-	Game.potions = Game.belt
-	_reset_camps()
-	player.hp = Game.max_hp()
-	player.energy = 100.0
-	Game.save()
-	Game.changed.emit()
-	Sfx.play("potion", 0.7)
-	hud.fire_menu(f)
+		_set_paused(true)
+		return
+	if event.is_action_pressed("mute"):
+		Sfx.toggle_mute()
+		return
+	if event.is_action_pressed("testmenu"):
+		_set_paused(true)
+		if menu.screen == "pause":
+			menu.open("test")
+		return
+	if event.is_action_pressed("restart"):
+		_ask_new_run()
+		return
+	if mode in [GameMode.GAME_OVER, GameMode.VICTORY] and _mode_time > 1.5:
+		_end_screen_input(event)
 
 
-func travel(id: String) -> void:
-	_put_at_fire(id)
-	Game.last_fire = id
-	Game.save()
-	haus.look_from(player.global_position)
-	hud.fade()
+## Restart key: asks first, a slip of the finger must not end the run.
+## (Not in co-op: the host's stage is everyone's stage.)
+func _ask_new_run() -> void:
+	if Net.is_coop() or VersusData.on():
+		return
+	_set_paused(true)
+	if StageData.peaceful():
+		return
+	if menu.screen == "pause":
+		menu.open("confirm_run")
 
 
-func sleep_until(hour: float) -> void:
-	haus.hour = hour
-	hud.fade()
+## Is a menu open, so the controller moves through it instead of playing?
+func pad_menu_open() -> bool:
+	return ending.is_open() or (prologue != null and prologue.night != null) or tree.is_open or menu.screen != "" or mode == GameMode.GAME_OVER or not _daily_end.is_empty()
 
 
-func _talk(d: Dictionary) -> void:
-	Sfx.play("talk")
-	match d.id:
-		"oda":
-			if Game.chapter >= Kapitel.LIST.size():
-				hud.talk("Oda", Kapitel.AFTER)
-			else:
-				hud.talk("Oda", Kapitel.LIST[Game.chapter].oda, func() -> void:
-					if not Game.talked:
-						Game.talked = true
-						Game.save()
-						hud.title("Kapitel %d" % (Game.chapter + 1), Kapitel.LIST[Game.chapter].name, 3.0)
-					Game.changed.emit())
-		"ilka":
-			_shop_ilka()
-		"brann":
-			_shop_brann()
-		"jorun":
-			var n: int = Game.feathers.size()
-			var text := "Mira verliert Federn, wenn sie über das Haus fliegt. Sie landen immer ganz oben: auf Tischen, Kästen, Regalen."
-			hud.talk("Jorun", [text, "Je drei Federn nähe ich in den Schal. Dann trägt er länger beim Klettern und Gleiten. Bis jetzt sind es %d von %d." % [n, Orte.FEATHERS.size()],
-				"Klettern geht fast überall: an die Wand laufen und Springen halten. Und wer im Fallen Springen hält, der segelt."])
-		"tilo":
-			_talk_tilo()
-
-
-func _shop_ilka() -> void:
-	var price := 18 + 6 * Game.level
-	var belt := 90 * (Game.belt - 2) * (Game.belt - 2)
-	var o := []
-	if Game.potions < Game.belt:
-		o.append(["Trank kaufen (%d Glut)" % price, func() -> void:
-			if _pay(price, 0):
-				Game.potions += 1
-			_shop_ilka()])
-	if Game.belt < Game.BELT_MAX:
-		o.append(["Platz am Gürtel (%d Glut)" % belt, func() -> void:
-			if _pay(belt, 0):
-				Game.belt += 1
-				Game.potions += 1
-			_shop_ilka()])
-	o.append(["Gehen", Callable()])
-	hud.ask("Ilka", "Der Trank schmeckt scheußlich. Daran merkt man, dass er wirkt.\n\nTränke: %d von %d.   Glut: %d" % [Game.potions, Game.belt, Game.ember], o)
-
-
-func _shop_brann() -> void:
-	var o := []
-	var text := "Hm. Zeig die Klinge. Hm. "
-	if Game.weapon + 1 < Game.WEAPONS.size():
-		var p: Array = Game.weapon_price()
-		text += "Daraus mache ich eine %s.\n\nJetzt: %s.   Glut: %d   Glutstahl: %d" % [Game.WEAPONS[Game.weapon + 1], Game.WEAPONS[Game.weapon], Game.ember, Game.steel]
-		o.append(["Schmieden (%d Glut, %d Glutstahl)" % p, func() -> void:
-			if _pay(p[0], p[1]):
-				Game.weapon += 1
-				hud.title(Game.WEAPONS[Game.weapon], "Mehr Schaden", 2.2)
-			_shop_brann()])
+## Menu command from the controller (core/gamepad.gd). true = used here,
+## false = the button does its normal job in the fight.
+func pad_command(cmd: String) -> bool:
+	if ending.is_open():
+		ending.pad_command(cmd)
+	elif prologue != null and prologue.night != null:
+		if cmd in ["ok", "start"]:
+			prologue.night.advance()
+	elif tree.is_open:
+		tree.pad_command(cmd)
+	elif menu.screen != "":
+		menu.pad_command(cmd)
+	elif not _daily_end.is_empty():
+		if _mode_time > 1.5:
+			_end_choice({"ok": _daily_end[0], "start": _daily_end[0], "back": _daily_end[1]}.get(cmd, ""))
+	elif mode == GameMode.GAME_OVER:
+		if _mode_time > 1.5:
+			_end_choice({"left": "pick_map", "right": "pick_map", "up": "village", "ok": "pick_go", "start": "pick_go"}.get(cmd, ""))
+	elif mode == GameMode.VICTORY and _mode_time > 1.5 and cmd in ["ok", "start"]:
+		_end_choice("next")
+	elif mode == GameMode.VICTORY and cmd == "alt" and hud.has_button("store"):
+		_end_choice("store")
+	elif mode == GameMode.VICTORY and _mode_time > 1.5 and cmd == "up" and hud.has_button("village"):
+		_end_choice("village")
+	elif cmd == "start":
+		_set_paused(true)
+	elif cmd == "tree":
+		_open_tree()
 	else:
-		text += "Besser geht es nicht. Nicht in diesem Haus."
-	o.append(["Gehen", Callable()])
-	hud.ask("Brann", text, o)
-
-
-func _pay(ember: int, steel: int) -> bool:
-	if Game.ember < ember or Game.steel < steel:
-		Sfx.play("no")
-		hud.toast("Dafür reicht es noch nicht")
 		return false
-	Game.ember -= ember
-	Game.steel -= steel
-	Sfx.play("pickup", 1.0)
-	Game.changed.emit()
-	Game.save()
 	return true
 
 
-func _talk_tilo() -> void:
-	if Game.tilo == 0:
-		hud.ask("Tilo", "Die Wacht! Die echte Wacht! Pssst. Hier oben sind drei Lager voller Masken: am Gang bei der Stiege, im Zimmer mit dem Klavier und gleich hier.\n\nIch habe mich im Teddy versteckt.", [
-			["Tilo helfen", func() -> void:
-				Game.tilo = 1
-				for id: String in TILO_CAMPS:
-					Game.cleared.erase(id)
-				Game.save()
-				hud.toast("Neue Aufgabe: Drei Lager im Obergeschoss")],
-			["Später", Callable()]])
-	elif Game.tilo == 1 and Game.tilo_camps.size() < TILO_CAMPS.size():
-		hud.talk("Tilo", ["%d von 3! Ich zähle mit. Ich bin gerade ein Schatten, darum sieht mich keiner." % Game.tilo_camps.size()])
-	elif Game.tilo == 1:
-		Game.tilo = 2
-		Game.skills.append("schatten")
-		Game.add_xp(150)
-		Game.ember += 150
-		Game.save()
-		hud.talk("Tilo", ["Alle weg! Und schau: Unter dem Bett lag ein Schatten, der niemandem gehört. Er mag die Wacht.",
-			"Neuer Skill: Schattenwacht. %s. Taste %s." % [Kapitel.SKILLS.schatten.text, GameInput.key("skill_5")]])
+## Key hint for overlay buttons (keyboard; controller: only the confirm button).
+func _key(action: String) -> String:
+	if GameInput.touch_ui():
+		return ""
+	if Gamepad.active:
+		return "  (%s)" % Gamepad.command_label("ok") if action == "attack" else ""
+	return "  (%s)" % SkillData.key_label(action)
+
+
+## Game over / stage clear: tap a button, or J / Leertaste; A / D open the world map.
+func _end_screen_input(event: InputEvent) -> void:
+	var tap := Vector2(-1, -1)
+	if event is InputEventScreenTouch and event.pressed:
+		tap = event.position
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		tap = event.position
+	var choice := ""
+	if tap.x >= 0.0:
+		choice = hud.button_at(tap)
+		if choice == "" and mode == GameMode.VICTORY and not Demo.is_last_stage(GameState.stage) and not Challenges.daily_running():
+			choice = "next"   # stage clear: tapping anywhere goes on
+	elif Challenges.daily_running():
+		if not _daily_end.is_empty() and (event.is_action_pressed("attack") or event.is_action_pressed("jump")):
+			choice = _daily_end[0]
+	elif event.is_action_pressed("attack") or event.is_action_pressed("jump"):
+		choice = "next" if mode == GameMode.VICTORY else "pick_go"
+	elif mode == GameMode.GAME_OVER and (event.is_action_pressed("move_left") or event.is_action_pressed("move_right")):
+		choice = "pick_map"
+	elif event.is_action_pressed("fly_up") and hud.has_button("village"):
+		choice = "village"
+	_end_choice(choice)
+
+
+func _end_choice(choice: String) -> void:
+	match choice:
+		"daily_back":
+			_leave_daily()
+		"daily_again":
+			_start_daily()
+		"next":
+			if Net.is_guest() or _ending_due:
+				return   # guests: the host decides when the next stage starts
+			if Demo.is_last_stage(GameState.stage):
+				# Nothing comes after it: pick one of the demo stages again.
+				_set_mode(GameMode.GAME_OVER)
+				_pick_stage = GameState.stage
+				_game_over_title = "NEUER RUN"
+				_show_game_over()
+				return
+			_restart(true)
+		"store":
+			OS.shell_open(Demo.STORE_URL)
+		"village":
+			_enter_village()
+		"pick_map":
+			if GameState.best_stage > 1:
+				Sfx.play("pick", 1.2)
+				menu.open("map")
+		"pick_go":
+			_restart(false, _pick_stage)
+
+
+## next_stage = stage cleared. Otherwise a new run from `start_stage`
+## (-1 = the latest checkpoint).
+func _restart(next_stage: bool, start_stage := -1) -> void:
+	if Challenges.daily_running():
+		_start_daily()   # the same daily stage from its start
+		return
+	Engine.time_scale = 1.0
+	get_tree().paused = false
+	if next_stage:
+		GameState.next_stage()
 	else:
-		hud.talk("Tilo", ["Meine Schwester sagt, sie sieht nur einen Tilo. Sie schaut nicht genau hin."])
+		GameState.new_run(GameState.checkpoint() if start_stage < 0 else start_stage)
+	get_tree().reload_current_scene()
 
 
-# --- Eingaben und Optionen --------------------------------------------------
+# ---------------------------------------------------------------------------
+# Haus
+# ---------------------------------------------------------------------------
 
-func apply_options() -> void:
-	var o: Dictionary = Game.options
-	if DisplayServer.get_name() != "headless" and OS.has_feature("template"):
-		var want := DisplayServer.WINDOW_MODE_FULLSCREEN if o.full else DisplayServer.WINDOW_MODE_MAXIMIZED
-		if DisplayServer.window_get_mode() != want:
-			DisplayServer.window_set_mode(want)
-	if _music:
-		_music.volume_db = -13.0 + linear_to_db(maxf(0.001, float(o.music)))
-	if haus:
-		haus.sun.shadow_enabled = o.shadows
-		haus.gras.visible = o.grass
+## Beim ersten Start: das Haus aufbauen. Danach bleibt es unter der Wurzel.
+func _build_house() -> void:
+	player.set_physics_process(false)
+	hud.visible = false
+	touch.set_shown(false)
+	menu.visible = false
+	var layer := CanvasLayer.new()
+	layer.layer = 40
+	add_child(layer)
+	var back := ColorRect.new()
+	back.color = Color(0.03, 0.02, 0.08)
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(back)
+	var text := Label.new()
+	text.text = "Das Haus wird aufgebaut …"
+	text.set_anchors_preset(Control.PRESET_FULL_RECT)
+	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	text.add_theme_font_size_override("font_size", 28)
+	text.add_theme_color_override("font_color", Color(1.0, 0.88, 0.55))
+	layer.add_child(text)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	haus = Haus.new()
+	haus.name = "Haus"
+	Haus.keep = haus
+	get_tree().root.add_child(haus)
+	# Die Physik kennt das Haus erst nach einem Schritt.
+	for i in 3:
+		await get_tree().physics_frame
+	layer.queue_free()
+	hud.visible = true
+	touch.set_shown(true)
+	menu.visible = true
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("fullscreen"):
-		Game.options.full = not Game.options.full
-		apply_options()
+## Punkt über einer Figur, für den, der gerade dran ist.
+func over(n: Node3D, px: float) -> Vector2:
+	return Flat.see(n.global_position) + Vector2(0, -px)
+
+
+## Beim Spielen dreht die Maus die Kamera, in Menüs ist sie ein Zeiger.
+func _mouse() -> void:
+	if DisplayServer.get_name() == "headless" or GameInput.touch_device():
 		return
-	if not playing or hud.busy():
-		return
-	if event.is_action_pressed("pause"):
-		hud.pause(true)
-	elif event.is_action_pressed("map"):
-		hud.map(true)
-	elif event.is_action_pressed("interact"):
-		interact()
+	var free: bool = pad_menu_open() or mode in [GameMode.MENU, GameMode.VICTORY] or menu.overlay_open or get_tree().paused
+	var want := Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
+	if Input.mouse_mode != want:
+		Input.mouse_mode = want
 
 
-func quit() -> void:
-	if playing:
-		Game.save()
-	get_tree().quit()
-
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		quit()
-	# Fenster verlassen: anhalten, statt im Kampf zu sterben.
-	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and playing and not hud.busy() and OS.has_feature("template"):
-		hud.pause(true)
+## Testmenü: Etwas wurde verstellt.
+func _on_test_changed() -> void:
+	player.refresh_stats()
+	player.skills.cooldowns.clear()
+	GameState.save_progress()

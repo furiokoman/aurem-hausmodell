@@ -22,6 +22,8 @@ const PLOT := [-6.0, 9.35, -5.6, 35.4]
 const DAY := 1500.0        # Sekunden für einen Tag
 
 static var info := {}
+## Das eine Haus: bleibt stehen, wenn main.tscn neu geladen wird.
+static var keep: Haus
 
 var floor_now := ""        # K, E, O, D oder "" für draußen
 var hour := 16.5
@@ -35,6 +37,8 @@ var _zones := {}
 var _lamps := {}
 var _panes: ShaderMaterial
 var _look := 0.0
+## 0..1: Der Boss löscht das Licht.
+var gloom := 0.0
 
 
 static func p(x: float, y: float, z: float) -> Vector3:
@@ -292,7 +296,8 @@ func _process(delta: float) -> void:
 	_look -= delta
 	if _look <= 0.0:
 		_look = 0.25
-		look_from(player.global_position if player else Vector3.ZERO)
+		if is_instance_valid(player) and player.is_inside_tree():
+			look_from(player.global_position)
 
 
 func _daylight() -> void:
@@ -311,6 +316,13 @@ func _daylight() -> void:
 	env.ambient_light_energy = 0.85 if inside else 0.75
 	env.fog_light_color = Color(0.05, 0.06, 0.13).lerp(Color(0.66, 0.75, 0.80), day)
 	env.fog_density = 0.0003 if inside else 0.0008
+	if gloom > 0.01:
+		sun.light_energy *= 1.0 - 0.75 * gloom
+		env.ambient_light_energy *= 1.0 - 0.6 * gloom
+		env.ambient_light_color = env.ambient_light_color.lerp(Color(0.4, 0.35, 0.62), gloom * 0.6)
+	if _lamps.has(floor_now):
+		for l: OmniLight3D in _lamps[floor_now].get_children():
+			l.light_energy = 0.95 * (1.0 - 0.8 * gloom)
 	_panes.set_shader_parameter("glow", lerpf(1.1, 0.0, day))
 	_panes.set_shader_parameter("color", Color(1.0, 0.78, 0.45).lerp(Color(0.5, 0.6, 0.65), day))
 

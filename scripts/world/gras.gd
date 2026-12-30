@@ -42,7 +42,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_wait -= delta
-	if _wait > 0.0 or not visible or haus.player == null:
+	if _wait > 0.0 or not visible or not is_instance_valid(haus.player) or not haus.player.is_inside_tree():
 		return
 	_wait = 0.25
 	var at := haus.player.global_position

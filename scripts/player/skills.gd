@@ -1,86 +1,530 @@
-class_name Skills
-## Die fünf Pfade. Werte stehen in data/kapitel.gd (SKILLS).
+extends "res://scripts/player/skills_kamehameha.gd"
+## SkillRunner: lives under the Player and handles the learned skills
+## (one button each, see SkillData.SKILL_BUTTONS), U = ultimate, plus passive effects that tick on their own. Numbers:
+## SkillData.SKILLS. Every skill use trains its mastery, which raises its
+## damage.
+##
+## This file reads the buttons and holds Leerenschnitt, Mahlstrom, Wille der Wacht and
+## the shadow clones. It is the top of six layers, see
+## skills_base.gd for the map.
+
+## Until then a held Leerenschnitt / Mahlstrom button does not stop the player.
+const PLANT_TIME := 0.15
+var _planted := false
 
 
-static func use(p: Player, id: String) -> bool:
-	var d: Dictionary = Kapitel.SKILLS[id]
-	if not Game.has_skill(id) or p.state not in [Player.State.NORMAL, Player.State.ATTACK, Player.State.GLIDE] or p.broken > 0.0:
-		return false
-	if p.cooldowns.get(id, 0.0) > 0.0 or p.energy < d.cost:
-		Sfx.play("no")
-		return false
-	p.energy -= d.cost
-	p.cooldowns[id] = d.cd
-	var dir := aim(p)
-	var flat := Vector3(dir.x, 0, dir.z)
-	if flat.length() > 0.1:
-		p.rotation.y = atan2(-flat.x, -flat.z)
-	p.look.hit_flash(d.color, 0.7)
+func _physics_process(delta: float) -> void:
+	if player.is_clone:
+		GameFeel.quiet += 1
+		_tick(delta)
+		GameFeel.quiet -= 1
+	else:
+		_tick(delta)
+
+
+func _tick(delta: float) -> void:
+	if not player.is_alive():
+		if not player.clones.is_empty():
+			dismiss_clones()   # the player fell: the clones go with them
+		charge_t = -1.0
+		if beam_on:
+			_end_beam()
+		return
+	Flat.enter(player.plane)
+	if delta <= 0.0:
+		return   # hitstop: frozen, keep charge / beam
+	for k in cooldowns:
+		cooldowns[k] = float(cooldowns[k]) - delta
+	if not player.is_clone and player.inp.is_action_just_pressed("clones_dismiss") and not player.clones.is_empty():
+		dismiss_clones()
+	_check_seals()
+	_tick_mode(delta)
+	_tick_passives(delta)
+
+	var can_act: bool = (player.state == player.State.NORMAL or player.state == player.State.ATTACK) \
+		and not powering_up() and not (player.guard and (player.guard.active or player.guard.helpless()))
+	# Charging (Sonnenlanze, Leerenschnitt, Mahlstrom): no time limit,
+	# release the button to fire. Getting hit (player.charging cleared,
+	# HURT state) breaks the charge without firing.
+	if beam_on or charge_t >= 0.0:
+		player.face_aim()
+	if beam_on:
+		_tick_beam(delta, can_act)
+	elif charge_t >= 0.0:
+		if (_planted and not player.charging) or player.state == player.State.HURT or player.state == player.State.DEAD:
+			_cancel_charge()
+		elif not player.inp.is_action_pressed(_charge_action) or not can_act:
+			_release_charge()
+		else:
+			aim = read_aim()
+			charge_t += delta
+			charge_amount += delta * (MasteryData.kame_charge_rate(GameState.prof_level(charge_skill)) if charge_skill == "kamehameha" else 1.0)
+			if not _planted and charge_t >= PLANT_TIME:
+				_plant()
+			_charge_sound -= delta
+			if _charge_sound <= 0.0 and charge_t >= 0.25:
+				# Rising hum: faster and higher the longer you charge.
+				var pw := charge_power()
+				_charge_sound = maxf(0.12, 0.3 - 0.02 * pw)
+				Sfx.play("charge", minf(0.7 + 0.18 * pw, 3.0))
+	elif can_act:
+		for b: Array in SkillData.SKILL_BUTTONS:
+			var action: String = b[0]
+			var skill: String = b[1]
+			if not player.inp.is_action_just_pressed(action):
+				continue
+			player.face_aim()
+			if not GameState.has_skill(skill):
+				GameFeel.text_popup(player.gp + Vector2(0, -110), "Noch nicht gelernt", Color(0.8, 0.8, 0.9))
+				Sfx.play("no", 1.0)
+				break
+			if SealData.locked(skill):
+				fizzle(skill)
+				break
+			if float(cooldowns.get(skill, 0.0)) > 0.0:
+				break
+			if skill == "clones":
+				if player.is_clone:
+					break   # clones don't summon clones
+				if has_mode("dusk"):
+					GameFeel.text_popup(player.gp + Vector2(0, -110), "Die Klone sind schon in dir", Color(0.75, 0.73, 1.0))
+					Sfx.play("no", 1.0)
+					break
+				if _live_clones() >= clone_limit():
+					GameFeel.text_popup(player.gp + Vector2(0, -110), "Alle Klone sind da", Color(0.9, 0.9, 1.0))
+					Sfx.play("no", 1.0)
+					break
+			if skill == "kamehameha":
+				if not _can_afford_beam():
+					# Not enough energy for a beam: tap fires a light bolt right away.
+					_ki_blast()
+					break
+				_start_charge(skill, action)
+				_plant()
+			elif skill in SkillData.CHARGED_SHOTS:
+				if _can_afford_charged(skill):
+					_start_charge(skill, action)
+				else:
+					_shoot(skill, 0.0)   # only enough for the small one (or not even that)
+			else:
+				_use(skill)
+			break
+	_tick_ultimate(delta, can_act)
+
+
+var _seals_seen := -1
+
+## Other attacks are sealed than before (SealData): what is going on with
+## them ends.
+func _check_seals() -> void:
+	if _seals_seen == SealData.version():
+		return
+	_seals_seen = SealData.version()
+	if SealData.locked("clones") and not player.clones.is_empty():
+		dismiss_clones()
+	if beam_on and SealData.locked("kamehameha"):
+		_end_beam()
+	if charge_t >= 0.0 and SealData.locked(charge_skill):
+		_cancel_charge()
+	if mode != "" and modes.any(SealData.locked_form):
+		power_down()
+
+
+func _start_charge(skill: String, action: String) -> void:
+	charge_t = 0.0
+	charge_amount = 0.0
+	charge_skill = skill
+	_charge_action = action
+	_charge_sound = 0.0
+	_planted = false
+	aim = read_aim()
+
+
+## From now on the player stands still for the charge. Leerenschnitt and
+## Mahlstrom wait a moment with it: a tap must not stop a run.
+func _plant() -> void:
+	_planted = true
+	player.charging = true
+	player.state = player.State.NORMAL
+
+
+func _can_afford_charged(skill: String) -> bool:
+	return has_mode("super_saiyan") or player.energy >= float(SkillData.SKILLS[skill].charge_cost) * GameState.energy_cost_mult()
+
+
+func _release_shot() -> void:
+	var seconds := charge_amount
+	charge_t = -1.0
+	if _planted:
+		player.charging = false
+	_shoot(charge_skill, seconds)
+
+
+## Leerenschnitt or Mahlstrom, held for `seconds`.
+func _shoot(skill: String, seconds: float) -> void:
+	var charged := seconds >= SkillData.TAP_TIME and _can_afford_charged(skill)
+	if not _pay(SkillData.SKILLS[skill], "charge_cost" if charged else "cost"):
+		return
+	if not charged:
+		seconds = 0.0
+	var power := SkillData.shot_power(seconds)
+	_set_cooldown(skill, SkillData.SKILLS[skill].cd * (0.7 if skill == "getsuga" and GameState.has_perk("getsuga", "quick") else 1.0))
+	if player.state == player.State.ATTACK:
+		player.state = player.State.NORMAL
+	_fire(skill, GameState.prof_mult(skill), seconds)
+	player.train(skill, MasteryData.PROF_XP_SKILL + int(power) if charged else 1)
+	if power >= 2.0:
+		GameFeel.hitstop(minf(0.03 + 0.01 * power, 0.1))
+
+
+func _use(id: String) -> void:
+	var s: Dictionary = SkillData.SKILLS[id]
+	if not _pay(s):
+		return
+	_set_cooldown(id, s.cd)
+	if id == "clones" and not VersusData.on():
+		cooldowns.clones = MasteryData.CLONE_COOLDOWN
+		cooldown_max.clones = MasteryData.CLONE_COOLDOWN
+	player.state = player.State.NORMAL
+	_fire(id, GameState.prof_mult(id))
+	player.train(id, MasteryData.PROF_XP_SKILL)
+
+
+## The effect of a skill, without paying for it. `mult` scales damage, `seconds`
+## = how long a Leerenschnitt or Mahlstrom was held (damage and size).
+func _fire(id: String, mult: float, seconds := 1.0) -> void:
+	var s: Dictionary = SkillData.SKILLS[id]
+	var f: float = player.facing
 	match id:
-		"schnitt":
-			Geschoss.fire(p, p.center() + dir * 0.8, dir * 26.0, {"damage": 30.0 * p.power(), "color": d.color, "pierce": true, "size": 1.3, "life": 1.3, "shape": "sichel"})
-			Sfx.play("swing", 0.6)
-		"wille":
-			p.rage = 9.0
-			p._iframes = maxf(p._iframes, 0.5)
-			Warnkreis.wave(p.global_position, 11.0, 0.45, d.color)
-			for e: Enemy in p.get_tree().get_nodes_in_group("enemies"):
-				if e.is_alive() and e.global_position.distance_to(p.global_position) < 11.0:
-					e.take_hit(8.0 * p.power(), (e.global_position - p.global_position).normalized() * 7.0 + Vector3.UP * 3.0)
-					e.stun(1.0 if e is Boss else 2.6)
-			GameFeel.shake(0.35)
-			Sfx.play("explosion", 0.8)
-		"lanze":
-			_beam(p, dir, d.color)
-		"mahlstrom":
-			Geschoss.fire(p, p.center() + dir * 1.2, dir * 6.0, {"damage": 7.0 * p.power(), "color": d.color, "tick": 0.18, "pull": 6.0, "pierce": true,
-				"size": 1.1, "life": 2.4, "shape": "wirbel", "blast": 34.0 * p.power()})
-			Sfx.play("dash", 0.6)
-		"schatten":
-			for s: float in [-1.0, 1.0]:
-				Schatten.spawn(p, p.global_position + p.global_basis.x * s * 1.3)
-			Sfx.play("dash", 0.8)
-	return true
+		"getsuga":
+			_fire_getsuga(s, mult, seconds)
+		"rasengan":
+			_fire_rasengan(s, mult, seconds)
+		"kamehameha":
+			Sfx.play("shot", 1.3)
+			var a := read_aim()
+			var o: Vector2 = player.gp + Vector2(0, -48.0) + aim_dir(f, a) * 30.0
+			var homing := GameState.has_perk("kamehameha", "homing")
+			# Pfeilsalve: two weaker blasts fan out beside the main one.
+			for spread: float in ([0.0, 0.14, -0.14] if GameState.has_perk("kamehameha", "salvo") else [0.0]):
+				var p := _projectile("ki", o, aim_dir(f, a + spread) * 1000.0, s.damage * mult * (1.0 if spread == 0.0 else 0.5), false, 0.9)
+				p.homing = homing
+		"clones":
+			_summon_clones()
+		"haoshoku":
+			_haoshoku()
 
 
-## Zum anvisierten Gegner, sonst zum passendsten vor der Kamera.
-static func aim(p: Player) -> Vector3:
-	var foe := p.lock_target
-	var view := Vector3.FORWARD.rotated(Vector3.UP, p.camera.yaw) if p.camera else p.facing()
-	if foe == null or not is_instance_valid(foe):
-		foe = p._nearest_enemy(26.0, 28.0, view)
-	if foe and is_instance_valid(foe):
-		return (foe.center() - p.center()).normalized()
-	return view
+## Leerenschnitt: aimable like the Sonnenlanze (up / down, with a
+## direction = diagonal). Mastery makes the rift bigger and fly further and unlocks
+## stronger forms (SkillData.getsuga_*); Schwarzglut turns it to embers.
+func _fire_getsuga(s: Dictionary, mult: float, seconds := 1.0) -> void:
+	var power := SkillData.shot_power(seconds)
+	var f: float = player.facing
+	var a := read_aim()
+	var dir := aim_dir(f, a)
+	var lvl := GameState.prof_level("getsuga")
+	var tier := MasteryData.getsuga_tier(lvl)
+	var bankai := has_mode("bankai")
+	var size := _shot_scale(cut_size(), seconds)
+	var reach := MasteryData.getsuga_range(lvl)
+	var dmg := float(s.damage) * SkillData.charged_power(seconds) * float(MasteryData.GETSUGA_TIER_DAMAGE[tier])
+	dmg = (SkillData.tap_damage() + dmg) * mult * _judge_mult()
+	if bankai:
+		reach *= float(MasteryData.GETSUGA_BANKAI.range)
+		dmg *= float(MasteryData.GETSUGA_BANKAI.damage)
+	var origin: Vector2 = player.gp + Vector2(0, -48.0) + dir * 30.0
+	_getsuga_wave(origin, dir, dmg, reach, size, tier, bankai, power)
+	if GameState.has_perk("getsuga", "twin"):
+		_second_getsuga(dir, dmg * 0.4, reach, size, tier, bankai, power)
+	_after_cut(dir, dmg, power)
+	Sfx.play("wave", maxf(0.45, 1.15 - 0.15 * power - 0.08 * tier - (0.12 if bankai else 0.0)))
+	GameFeel.shake(minf(1.0 + 3.0 * power + 2.0 * tier + (2.0 if bankai else 0.0), 16.0))
+	player.vel -= dir * 80.0 * Vector2(1.0, 0.5)  # small recoil, away from the shot
 
 
-static func _beam(p: Player, dir: Vector3, color: Color) -> void:
-	var from := p.center() + dir * 0.7
-	var length := 30.0
-	var ray := PhysicsRayQueryParameters3D.create(from, from + dir * length, 1)
-	var hit := p.get_world_3d().direct_space_state.intersect_ray(ray)
-	if hit:
-		length = from.distance_to(hit.position)
-		GameFeel.spark(hit.position, -dir, color, 2.0)
-	for e: Enemy in p.get_tree().get_nodes_in_group("enemies"):
-		if not e.is_alive():
+## Size of a Leerenschnitt from its mastery, before the charge.
+func cut_size() -> float:
+	var lvl := GameState.prof_level("getsuga")
+	var size := MasteryData.getsuga_size(lvl) * float(MasteryData.GETSUGA_TIER_SIZE[MasteryData.getsuga_tier(lvl)])
+	if has_mode("bankai"):
+		size *= float(MasteryData.GETSUGA_BANKAI.size)
+	return size * (VersusData.SLASH_SIZE if VersusData.on() else 1.0)
+
+
+## Size of a Mahlstrom from its mastery, before the charge.
+func ball_size() -> float:
+	var lvl := GameState.prof_level("rasengan")
+	var size := MasteryData.ras_size(lvl) * float(MasteryData.RAS_TIER_SIZE[MasteryData.ras_tier(lvl)])
+	for e: String in GameState.ras_elements():
+		size *= 1.0 + float(SkillData.RAS_ELEMENTS[e].get("size", 0.0)) * GameState.ras_element_rank(e)
+	return size
+
+
+## What the charge makes of `base`, the size that the mastery gives. A tap is
+## small and hardly grows with the mastery, charging adds to it evenly. In versus it stops growing at some point: one has to
+## be able to jump over it.
+func _shot_scale(base: float, seconds: float) -> float:
+	var size := SkillData.SHOT_TAP_SIZE * sqrt(base) + base * SkillData.SHOT_SIZE_RATE * SkillData.shot_growth(seconds)
+	return minf(size, base * VersusData.CHARGE_SIZE_MAX) if VersusData.on() else size
+
+
+## Size of the Leerenschnitt / Mahlstrom being charged right now.
+func shot_preview() -> float:
+	return _shot_scale(cut_size() if charge_skill == "getsuga" else ball_size(), charge_amount)
+
+
+func _getsuga_wave(origin: Vector2, dir: Vector2, dmg: float, reach: float, size: float, tier: int, bankai: bool, power: float) -> void:
+	var returns := GameState.has_perk("getsuga", "return")
+	var p := _projectile("getsuga", origin, dir * MasteryData.GETSUGA_SPEED, dmg, true,
+			MasteryData.GETSUGA_BASE_LIFE * reach, {"sc": snappedf(size, 0.01), "gt": tier, "bk": bankai, "rt": returns})
+	p.size_scale = size
+	p.power = power
+	p.tier = tier
+	p.bankai = bankai
+	p.returns = returns
+	p.deflects = GameState.has_perk("getsuga", "deflect")
+	p.breaks_guard = GameState.has_perk("getsuga", "breaker")
+
+
+## Doppelschnitt (mastery): a weaker rift follows the first one.
+func _second_getsuga(dir: Vector2, dmg: float, reach: float, size: float, tier: int, bankai: bool, power: float) -> void:
+	await get_tree().create_timer(0.16, false).timeout
+	Flat.enter(player.plane)
+	if player.is_alive():
+		_getsuga_wave(player.gp + Vector2(0, -48.0) + dir * 30.0, dir, dmg, reach, size, tier, bankai, power)
+
+
+## Mahlstrom (rasengan_ball.gd): aimed like Leerenschnitt (up / down, with a
+## direction = diagonal). Mastery: faster, further, bigger, end explosion, Großer Mahlstrom.
+## The elements in it come from its mastery too.
+func _fire_rasengan(s: Dictionary, mult: float, seconds := 1.0) -> void:
+	var power := SkillData.shot_power(seconds)
+	var charged := SkillData.charged_power(seconds)
+	var f: float = player.facing
+	var dir := aim_dir(f, read_aim())
+	var lvl := GameState.prof_level("rasengan")
+	var tier := MasteryData.ras_tier(lvl)
+	var elements: Array = GameState.ras_elements()
+	var size := _shot_scale(ball_size(), seconds)
+	var reach := MasteryData.ras_range(lvl)
+	var dmg: float = float(s.damage) * charged * mult * float(MasteryData.RAS_TIER_DAMAGE[tier]) * player.stat("rasengan_damage")
+	var tick: float = MasteryData.RAS_TICK / (1.0 + player.stat("rasengan_tick"))
+	for e: String in elements:
+		var r := GameState.ras_element_rank(e)
+		var el: Dictionary = SkillData.RAS_ELEMENTS[e]
+		dmg *= 1.0 + SkillData.RAS_ELEMENT_DAMAGE * r + float(el.get("damage", 0.0)) * r
+		tick /= 1.0 + float(el.get("tick", 0.0)) * r
+		reach *= 1.0 + float(el.get("range", 0.0)) * r
+	if elements.size() >= 2 and GameState.has_perk("rasengan", "dual"):
+		dmg *= 1.0 + SkillData.RAS_FUSION_BONUS   # Elementfusion
+	# A tap: the damage of one light bolt, shared out over the hits of a flight.
+	var flight := MasteryData.RAS_RANGE * reach / (MasteryData.RAS_SPEED * MasteryData.ras_speed(lvl))
+	# Charging adds to its damage per second; the hits get faster step by step.
+	var per_second := SkillData.tap_damage() * mult / (flight + SkillData.SHOT_TAP_GRIND) + dmg / tick
+	tick = 1.0 / lerpf(1.0 / SkillData.SHOT_TAP_TICK, 1.0 / tick, minf(SkillData.shot_growth(seconds) / SkillData.SHOT_TICK_TIME, 1.0))
+	dmg = per_second * tick
+	var blast: float = float(s.explode_damage) * charged * float(MasteryData.RAS_TIER_DAMAGE[tier]) * player.stat("rasengan_damage") * (1.0 + player.stat("rasengan_finale"))
+	blast = (SkillData.tap_damage() * SkillData.SHOT_TAP_BLAST + blast) * mult
+	var start: Vector2 = player.gp + Vector2(0, -48.0) + dir * (30.0 + MasteryData.RAS_RADIUS * (size - 1.0) * 0.6)
+	_rasengan_ball(start, dir, blast, 1.0, dmg, tick, size, reach, lvl, elements, power)
+	if GameState.has_perk("rasengan", "twin"):
+		# Zwillingsstrom: the second ball flies beside the first (above it when
+		# thrown level).
+		var side := dir.orthogonal()
+		if side.y > 0.0:
+			side = -side
+		_rasengan_ball(start + side * MasteryData.RAS_RADIUS * size * 1.3, dir, blast, 0.6, dmg, tick, size, reach, lvl, elements, power)
+	_after_ball(dir)
+	Sfx.play("aura", maxf(0.6, 1.8 - 0.2 * power - 0.2 * tier))
+	GameFeel.shake(minf(2.0 * power + 2.0 * tier, 14.0))
+	player.vel -= dir * 80.0 * Vector2(1.0, 0.5)  # small recoil
+
+
+## One ball. `share` scales all its damage (second ball of Zwillingsstrom).
+func _rasengan_ball(pos: Vector2, dir: Vector2, blast: float, share: float, dmg: float, tick: float,
+		size: float, reach: float, lvl: int, elements: Array, power: float) -> void:
+	var tier := MasteryData.ras_tier(lvl)
+	var b := RasenganBall.new()
+	b.player = player
+	b.set_meta("shooter", player.get_instance_id())
+	b.dir = dir
+	b.gp = pos
+	b.speed = MasteryData.RAS_SPEED * MasteryData.ras_speed(lvl)
+	b.range_px = MasteryData.RAS_RANGE * reach
+	b.radius = MasteryData.RAS_RADIUS * size
+	b.damage = dmg * share
+	b.tick = tick
+	b.power = power
+	b.tier = tier
+	b.elements = elements
+	for e: String in elements:
+		b.stages[e] = GameState.ras_element_rank(e)
+	b.pull = GameState.has_perk("rasengan", "pull")
+	b.explode_twice = GameState.has_perk("rasengan", "chain")
+	b.stuns = GameState.linked("stun_whirl")
+	b.roots = form_perk("sage", "roots")
+	if lvl >= MasteryData.RAS_EXPLODE_LEVEL:
+		var fin: float = 1.0 + player.stat("rasengan_finale")
+		b.explode_damage = blast * share
+		b.explode_radius = (minf(70.0, b.radius * 3.0) + b.radius) * fin
+	GameFeel.fx_root.add_child(b)
+	_send_fx({"k": "ras", "x": roundf(b.gp.x), "y": roundf(b.gp.y), "dx": snappedf(dir.x, 0.01), "dy": snappedf(dir.y, 0.01),
+		"sp": roundf(b.speed), "rg": roundf(b.range_px), "r": roundf(b.radius), "el": elements, "es": elements.map(GameState.ras_element_rank), "tr": tier})
+
+
+## Wille der Wacht (Aura-Schub + Lihins Wille): pressure wave around the player.
+## No damage. What it does depends on the enemy's level against the player's
+## level plus the Wille mastery (MasteryData.haki_edge): far weaker enemies are
+## knocked out at once, equal ones stunned, far stronger ones don't care,
+## with a linear transition in between. Bosses are never knocked out.
+## echo = the weaker second wave (Nachbeben): trains nothing, no third wave.
+func _haoshoku(echo := false) -> void:
+	var center: Vector2 = player.gp + Vector2(0, -44)
+	var old := Flat.burst(center)
+	var lvl := GameState.prof_level("haoshoku")
+	var radius := MasteryData.haki_radius(lvl)
+	var strength := 0.5 if echo else 1.0
+	var hits := 0       # enemies in range
+	var gripped := 0    # enemies that felt it
+	var knocked := 0
+	hit_tag = "haoshoku"
+	for e in alive_enemies():
+		var c: Vector2 = e.hurtbox_rect().get_center()
+		if c.distance_to(center) > radius:
 			continue
-		var along := clampf((e.center() - from).dot(dir), 0.0, length)
-		if (from + dir * along).distance_to(e.center()) < 1.1 + e.radius:
-			e.take_hit(62.0 * p.power(), dir * 9.0 + Vector3.UP * 2.0, true)
-	var m := CylinderMesh.new()
-	m.top_radius = 0.42
-	m.bottom_radius = 0.30
-	m.height = length
-	for q: Array in [[1.0, Color(color, 0.55)], [0.45, Color(1, 1, 0.92, 0.95)]]:
-		var b := Kit.part(GameFeel.fx_root, m, Kit.light(q[1]))
-		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var up := dir
-		var x := up.cross(Vector3.UP if absf(up.y) < 0.9 else Vector3.RIGHT).normalized()
-		b.global_transform = Transform3D(Basis(x * q[0], up, x.cross(up) * q[0]), from + dir * length * 0.5)
-		var t := b.create_tween()
-		t.tween_property(b, "scale", Vector3(0.02, 1, 0.02), 0.45).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-		t.tween_callback(b.queue_free)
-	GameFeel.shake(0.4)
-	GameFeel.hitstop(0.06)
-	Sfx.play("beam", 1.0)
+		hits += 1
+		e._hp_bar = 2.5   # shows its level
+		if e.wards_off(WILL, player.is_clone):
+			e.ward_hit(WILL, player.is_clone)
+			continue
+		var popup_at: Vector2 = e.gp + Vector2(0, -e.data.size.y - 46)
+		var edge := MasteryData.haki_edge(GameState.level, lvl, e.level())
+		var grip := MasteryData.haki_grip(edge) * strength
+		if grip <= 0.0:
+			if hits <= 4:
+				GameFeel.text_popup(popup_at, "ZU STARK", Color(0.65, 0.68, 0.75))
+			continue
+		gripped += 1
+		e.wear_ward(DefenseData.WEAR_SKILL, false)
+		var boss: bool = e.type_key == "boss"
+		var dir: float = signf(c.x - center.x) if c.x != center.x else player.facing
+		var kb := Vector2(dir * (120.0 if boss else 520.0), -200.0)
+		e.stunned = maxf(e.stunned, MasteryData.haki_stun(lvl, boss) * grip)
+		if GameState.has_perk("haoshoku", "fear"):
+			e.slowed = maxf(e.slowed, 3.0 * grip)
+		if GameState.has_perk("haoshoku", "breaker"):
+			e.guard_broken = maxf(e.guard_broken, 3.0 * grip)
+			e.wear_ward(DefenseData.WEAR_BREAKER, false)
+		if not boss and randf() < MasteryData.haki_ko_chance(edge) * strength:
+			# Knocked out: enough to get through every damage reduction.
+			knocked += 1
+			e.take_hit(int(ceil(e.hp / 0.4)) + 1, kb, true)
+			GameFeel.text_popup(popup_at, "AUSGESCHALTET", Color(1.0, 0.9, 0.6))
+			continue
+		e.shove(kb * grip)
+		if hits <= 4:
+			GameFeel.text_popup(popup_at, "BETÄUBT", Color(0.6, 0.92, 1.0))
+	hit_tag = ""
+	# Aura part: reflect enemy projectiles, short invulnerability.
+	for p in get_tree().get_nodes_in_group("enemy_projectiles"):
+		if p.gp.distance_to(center) < radius + 40.0:
+			p.reflect()
+	player._iframes = maxf(player._iframes, 1.0 if GameState.has_perk("haoshoku", "ward") else 0.3)
+	if GameState.has_perk("haoshoku", "drain"):
+		player.add_energy(3.0 * gripped)
+		player.add_overdrive(2.0 * gripped)
+	if GameState.has_perk("haoshoku", "heal"):
+		player.heal(player.stats.max_hp * 0.01 * mini(gripped, 10))
+	if not echo:
+		# Mastery grows faster the more enemies the wave catches.
+		player.train("haoshoku", mini(hits, 6))
+		_after_will()
+		if GameState.has_perk("haoshoku", "echo"):
+			get_tree().create_timer(0.5, false).timeout.connect(_haki_echo)
+	var ring := RingFx.new()
+	ring.gp = center
+	ring.radius = radius
+	ring.color = Color(0.55, 0.9, 0.95)
+	ring.thick = true
+	GameFeel.fx_root.add_child(ring)
+	_send_fx({"k": "ring", "x": roundf(center.x), "y": roundf(center.y), "r": roundf(radius), "c": "8ce6f2", "th": true})
+	var inner := RingFx.new()
+	inner.gp = center
+	inner.radius = radius * 0.45
+	inner.color = Color(1.0, 0.85, 0.3)
+	GameFeel.fx_root.add_child(inner)
+	GameFeel.shake(8.0 + minf(lvl * 0.3, 8.0))
+	GameFeel.hitstop(0.08 if knocked > 0 else 0.05)
+	Sfx.play("aura", 0.6)
+	Flat.leave(old)
+
+
+func _haki_echo() -> void:
+	Flat.enter(player.plane)
+	if player.is_alive():
+		_haoshoku(true)
+
+
+# ---------------------------------------------------------------------------
+# Schattenwacht: clones are full copies of the player (player.tscn),
+# steered by clone_brain.gd. They stay until they die, run out of energy
+# (MasteryData.CLONE_TIME_*) or are dismissed (clones_dismiss). Count,
+# strength, abilities and smarts come from the clone mastery
+# (MasteryData.clone_*).
+# ---------------------------------------------------------------------------
+
+func clone_limit() -> int:
+	return VersusData.clone_count() if VersusData.on() else MasteryData.clone_count(GameState.prof_level("clones"))
+
+
+func _live_clones() -> int:
+	var live := []
+	for c in player.clones:
+		if is_instance_valid(c) and not c.is_queued_for_deletion() and c.is_alive():
+			live.append(c)
+	player.clones = live
+	return live.size()
+
+
+## Tops the squad up to the mastery's clone count.
+func _summon_clones() -> void:
+	var n := clone_limit() - _live_clones()
+	if n <= 0:
+		return
+	Sfx.play("dash", 1.4)
+	for i in n:
+		_spawn_clone()
+
+
+func _spawn_clone() -> void:
+	var c: Node = load(PLAYER_SCENE).instantiate()
+	c.is_clone = true
+	c.plane.a = player.plane.a
+	c.clone_owner = player
+	c.fighter = player.fighter
+	c.setup = player.setup
+	c.clone_power = MasteryData.clone_power(GameState.clone_level())
+	_next_clone_id += 1
+	c.clone_id = _next_clone_id
+	var brain := CloneBrain.new()
+	brain.name = "Brain"
+	c.add_child(brain)
+	c.inp = brain.vin
+	c._facing = player._facing
+	var k: int = player.clones.size()
+	var side := -1.0 if k % 2 == 0 else 1.0
+	c.gp = player.gp + Vector2(side * player.facing * (45.0 + 25.0 * (k / 2)), -2.0)
+	player.get_parent().add_child(c)
+	player.clones.append(c)
+	if VersusData.on():
+		Versus.match_node.add_guard(c)
+	GameFeel.hit_spark(c.gp + Vector2(0, -44), 0.0, Color(1, 1, 1, 0.85), 1.8)
+
+
+## All clones go up in smoke (the dismiss key, or the player fell).
+func dismiss_clones() -> void:
+	for c in player.clones.duplicate():
+		if is_instance_valid(c):
+			c.vanish()
+	player.clones = []

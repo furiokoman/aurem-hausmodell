@@ -4,7 +4,6 @@ class_name Karte
 
 const WALL := Color(0.80, 0.76, 0.90)
 const FLOOR := Color(0.20, 0.17, 0.30, 0.92)
-const FIRE := Color(1.0, 0.62, 0.25)
 const FOE := Color(1.0, 0.32, 0.30)
 const FOLK := Color(0.5, 0.8, 1.0)
 const GOAL := Color(1.0, 0.85, 0.35)
@@ -83,34 +82,39 @@ static func draw(c: Control, main: Node, f: String, mid: Vector2, zoom: float, t
 	var flat := func(p: Vector3) -> Vector2:
 		var h := Haus.to_house(p)
 		return at.call(Vector2(h.x, h.y))
-	var goals: Array = Kapitel.LIST[Game.chapter].camps if Game.chapter < Kapitel.LIST.size() and Game.talked else []
-	for id: String in main.camps:
-		var camp: Dictionary = main.camps[id]
-		if here.call(camp.at) and not Game.cleared.has(id):
-			var q: Vector2 = flat.call(camp.at)
+	var dir: Node = main.director
+	var to: Vector3 = dir.goal()
+	var ring := func(q: Vector2) -> void: c.draw_arc(q, 11.0 * k, 0, TAU, 24, GOAL, 2.0 * k)
+	if dir.groups and not StageData.peaceful():
+		for i: int in dir.groups.places.size():
+			var spot: Vector3 = dir.groups.places[i]
+			if MapGen.won.has(i) or not here.call(spot):
+				continue
+			var q: Vector2 = flat.call(spot)
 			c.draw_line(q + Vector2(-4, -4) * k, q + Vector2(4, 4) * k, FOE, 2.5 * k)
 			c.draw_line(q + Vector2(4, -4) * k, q + Vector2(-4, 4) * k, FOE, 2.5 * k)
-			if id in goals:
-				c.draw_arc(q, 9.0 * k, 0, TAU, 20, GOAL, 1.8 * k)
-	for fire in main.fires:
-		if here.call(fire.global_position) and (fire.lit or big):
-			var q: Vector2 = flat.call(fire.global_position)
-			var col := FIRE if fire.lit else Color(0.55, 0.5, 0.55)
-			c.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -7) * k, q + Vector2(4.5, 1) * k, q + Vector2(2.5, 5) * k, q + Vector2(-2.5, 5) * k, q + Vector2(-4.5, 1) * k]), col)
-			if big:
-				text(c, q + Vector2(0, 26), fire.title if fire.lit else "?", 13, col)
-	for n in main.people:
-		if here.call(n.global_position):
-			c.draw_circle(flat.call(n.global_position), 3.0 * k, FOLK)
-	if main.stone and here.call(main.stone.global_position):
-		var q: Vector2 = flat.call(main.stone.global_position)
-		c.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -8) * k, q + Vector2(5, 0) * k, q + Vector2(0, 8) * k, q + Vector2(-5, 0) * k]), main.stone.color)
+			if to.is_finite() and spot.distance_to(to) < 6.0:
+				ring.call(q)
+		if dir.boss_place.is_finite() and not dir._boss_started and here.call(dir.boss_place):
+			var q: Vector2 = flat.call(dir.boss_place)
+			c.draw_circle(q, 7.0 * k, Color(0.75, 0.1, 0.25))
+			text(c, q + Vector2(0, 5), "!", 15, Color.WHITE)
+			if to == dir.boss_place:
+				ring.call(q)
+		for n: Node3D in dir.crystals:
+			if is_instance_valid(n) and here.call(n.global_position):
+				var q: Vector2 = flat.call(n.global_position)
+				c.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -7) * k, q + Vector2(4, 0) * k, q + Vector2(0, 7) * k, q + Vector2(-4, 0) * k]), Color(0.75, 0.55, 1.0))
+	if main.village:
+		for n: Node3D in main.village._people:
+			if here.call(n.global_position):
+				c.draw_circle(flat.call(n.global_position), 3.0 * k, FOLK)
 	if not big:
 		for e: Enemy in main.get_tree().get_nodes_in_group("enemies"):
 			c.draw_circle(flat.call(e.global_position), 3.2, FOE)
 	if here.call(main.player.global_position):
 		var q: Vector2 = flat.call(main.player.global_position)
-		var a: float = turn - main.player.rotation.y
+		var a: float = turn - main.camera.yaw
 		c.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -9).rotated(a) * k, q + Vector2(6, 7).rotated(a) * k, q + Vector2(0, 3).rotated(a) * k, q + Vector2(-6, 7).rotated(a) * k]), Color.WHITE)
 
 

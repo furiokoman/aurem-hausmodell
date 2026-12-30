@@ -15,11 +15,21 @@ boot_splash/show_image=false
 
 [autoload]
 
-Game="*res://scripts/game/spielstand.gd"
+CrashLog="*res://scripts/core/crash_log.gd"
+SymbolFont="*res://scripts/core/symbol_font.gd"
+Settings="*res://scripts/core/settings.gd"
 GameInput="*res://scripts/core/game_input.gd"
-Sfx="*res://scripts/core/sfx.gd"
+Gamepad="*res://scripts/core/gamepad.gd"
 GameFeel="*res://scripts/core/game_feel.gd"
+GameState="*res://scripts/core/game_state.gd"
+Challenges="*res://scripts/core/challenges.gd"
+Sfx="*res://scripts/core/sfx.gd"
+Music="*res://scripts/core/music.gd"
+Net="*res://scripts/core/net.gd"
+Versus="*res://scripts/core/versus.gd"
 Updater="*res://scripts/core/updater.gd"
+Achievements="*res://scripts/core/achievements.gd"
+Desktop="*res://scripts/core/desktop.gd"
 
 [display]
 
