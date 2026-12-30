@@ -99,6 +99,23 @@ func _ready() -> void:
 	gras = Gras.new()
 	gras.haus = self
 	add_child(gras)
+	apply_quality()
+	Settings.changed.connect(apply_quality)
+
+
+## Schatten, Gras und Auflösung nach Settings.quality.
+func apply_quality() -> void:
+	var q: int = Settings.quality
+	sun.shadow_enabled = q > 0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if q == 2 else DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 190.0 if q == 2 else 60.0
+	env.glow_enabled = q == 2
+	gras.reach = [0, 2, 5][q]
+	gras.blades = [0, 260, 420][q]
+	gras.refresh()
+	var mobile := GameInput.touch_device()
+	get_viewport().msaa_3d = Viewport.MSAA_4X if q == 2 and not mobile else Viewport.MSAA_2X if q > 0 else Viewport.MSAA_DISABLED
+	get_viewport().scaling_3d_scale = [0.6, 0.8, 1.0][q] if mobile else [0.75, 1.0, 1.0][q]
 
 
 func _make_mats() -> void:
@@ -234,6 +251,7 @@ func _borders() -> void:
 	for q: Array in [[x0 - 0.5, (y0 + y1) / 2, 1.0, y1 - y0 + 2], [x1 + 0.5, (y0 + y1) / 2, 1.0, y1 - y0 + 2],
 			[(x0 + x1) / 2, y0 - 0.5, x1 - x0 + 2, 1.0], [(x0 + x1) / 2, y1 + 0.5, x1 - x0 + 2, 1.0]]:
 		_wall(p(q[0], q[1], 9.0), Vector3(q[2], 26.0, q[3]) * SCALE)
+	_ladder()
 	# Was hinter dem Zaun liegt
 	var far := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
@@ -245,6 +263,34 @@ func _borders() -> void:
 	far.material_override.set_shader_parameter("color", Color(0.40, 0.43, 0.27))
 	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(far)
+
+
+## Fuß der Leiter zum Dachboden.
+const LADDER := [5.6, 2.2, "O"]
+
+
+## Für die kleine Wacht liegen die Sprossen so weit auseinander wie Stockwerke:
+## Eine unsichtbare Schräge darüber macht die Leiter zur Kletterwand.
+func _ladder() -> void:
+	var a := p(5.3, 2.36, 3.0)
+	var b := p(5.9, 2.36, 3.0)
+	var c := p(5.9, 3.5, 5.9)
+	var d := p(5.3, 3.5, 5.9)
+	var s := ConcavePolygonShape3D.new()
+	s.backface_collision = true
+	s.set_faces(PackedVector3Array([a, b, c, a, c, d]))
+	var body := StaticBody3D.new()
+	body.collision_layer = 8
+	body.collision_mask = 0
+	var col := CollisionShape3D.new()
+	col.shape = s
+	body.add_child(col)
+	add_child(body)
+
+
+## Führt der Weg über die Leiter?
+static func over_ladder(from: Vector3, to: Vector3) -> bool:
+	return floor_at(to) == "D" and floor_at(from) != "D"
 
 
 ## Innenwände verdecken, was dahinter liegt: Dann wird es gar nicht gezeichnet.

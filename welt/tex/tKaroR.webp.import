@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dbopc6kyaenuy"
 path.s3tc="res://.godot/imported/tKaroR.webp-dfe0613a7de7575a885467ad2a57c49c.s3tc.ctex"
+path.etc2="res://.godot/imported/tKaroR.webp-dfe0613a7de7575a885467ad2a57c49c.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/tKaroR.webp"
-dest_files=["res://.godot/imported/tKaroR.webp-dfe0613a7de7575a885467ad2a57c49c.s3tc.ctex"]
+dest_files=["res://.godot/imported/tKaroR.webp-dfe0613a7de7575a885467ad2a57c49c.s3tc.ctex", "res://.godot/imported/tKaroR.webp-dfe0613a7de7575a885467ad2a57c49c.etc2.ctex"]
 
 [params]
 

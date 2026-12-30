@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://c35fl4e4chsuc"
 path.s3tc="res://.godot/imported/tAhorn.webp-b1ed6da2469d6aec1203105b8b447ce7.s3tc.ctex"
+path.etc2="res://.godot/imported/tAhorn.webp-b1ed6da2469d6aec1203105b8b447ce7.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/tAhorn.webp"
-dest_files=["res://.godot/imported/tAhorn.webp-b1ed6da2469d6aec1203105b8b447ce7.s3tc.ctex"]
+dest_files=["res://.godot/imported/tAhorn.webp-b1ed6da2469d6aec1203105b8b447ce7.s3tc.ctex", "res://.godot/imported/tAhorn.webp-b1ed6da2469d6aec1203105b8b447ce7.etc2.ctex"]
 
 [params]
 

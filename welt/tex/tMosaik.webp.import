@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://b8ufo5hcfx058"
 path.s3tc="res://.godot/imported/tMosaik.webp-6a201c27656b4e40258803a1095219de.s3tc.ctex"
+path.etc2="res://.godot/imported/tMosaik.webp-6a201c27656b4e40258803a1095219de.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/tMosaik.webp"
-dest_files=["res://.godot/imported/tMosaik.webp-6a201c27656b4e40258803a1095219de.s3tc.ctex"]
+dest_files=["res://.godot/imported/tMosaik.webp-6a201c27656b4e40258803a1095219de.s3tc.ctex", "res://.godot/imported/tMosaik.webp-6a201c27656b4e40258803a1095219de.etc2.ctex"]
 
 [params]
 

@@ -522,10 +522,13 @@ func _draw_way(vp: Vector2) -> void:
 	var to: Vector3 = director.goal()
 	if not to.is_finite():
 		return
+	var ladder := Haus.over_ladder(player.global_position, to)
+	if ladder:
+		to = Haus.p(Haus.LADDER[0], Haus.LADDER[1], Haus.FLOOR_Z.O)
 	var cam: Camera3D = player.get_viewport().get_camera_3d()
 	var d: Vector3 = to - player.global_position
 	var far := d.length()
-	if far < 7.0:
+	if far < 7.0 and not ladder:
 		return
 	var c := Color(1.0, 0.85, 0.4, 0.9)
 	var local: Vector3 = cam.global_transform.affine_inverse() * (to + Vector3.UP * 2.4)
@@ -548,6 +551,8 @@ func _draw_way(vp: Vector2) -> void:
 	# So lang ist der Weg für die Wacht; ein Pfeil dazu, wenn es ein anderes Geschoss ist.
 	var text := "%d m" % int(far)
 	var f: String = Haus.floor_at(to)
-	if f != Haus.floor_at(player.global_position):
+	if ladder:
+		text = "Leiter zum Dachboden: davor Springen halten"
+	elif f != Haus.floor_at(player.global_position):
 		text = ("%s  ·  " % Haus.FLOOR_NAMES[f] if f != "" else "Draußen  ·  ") + text
 	_text(at, text, 14, c, true, 4)

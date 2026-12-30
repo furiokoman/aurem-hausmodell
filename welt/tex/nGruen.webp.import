@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://c4r0dp5phrbts"
 path.s3tc="res://.godot/imported/nGruen.webp-c1a5a218dae7abb3b1bfc4a96b542e32.s3tc.ctex"
+path.etc2="res://.godot/imported/nGruen.webp-c1a5a218dae7abb3b1bfc4a96b542e32.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/nGruen.webp"
-dest_files=["res://.godot/imported/nGruen.webp-c1a5a218dae7abb3b1bfc4a96b542e32.s3tc.ctex"]
+dest_files=["res://.godot/imported/nGruen.webp-c1a5a218dae7abb3b1bfc4a96b542e32.s3tc.ctex", "res://.godot/imported/nGruen.webp-c1a5a218dae7abb3b1bfc4a96b542e32.etc2.ctex"]
 
 [params]
 

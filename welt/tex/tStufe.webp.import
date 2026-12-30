@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cqld66yt5secy"
 path.s3tc="res://.godot/imported/tStufe.webp-b4c7ef1ffdb5ff1398f1ff572eb5db6a.s3tc.ctex"
+path.etc2="res://.godot/imported/tStufe.webp-b4c7ef1ffdb5ff1398f1ff572eb5db6a.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/tStufe.webp"
-dest_files=["res://.godot/imported/tStufe.webp-b4c7ef1ffdb5ff1398f1ff572eb5db6a.s3tc.ctex"]
+dest_files=["res://.godot/imported/tStufe.webp-b4c7ef1ffdb5ff1398f1ff572eb5db6a.s3tc.ctex", "res://.godot/imported/tStufe.webp-b4c7ef1ffdb5ff1398f1ff572eb5db6a.etc2.ctex"]
 
 [params]
 

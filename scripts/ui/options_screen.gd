@@ -92,6 +92,7 @@ func _rows() -> Array:
 					"Niedriger = schneller auf schwachen PCs" if full else "Größe des Fensters", heights, names])
 				rows.append(["vsync", "VSync", "Verhindert Risse im Bild"] + on_off)
 			rows.append(["mouse_speed", "Blick-Tempo", "Wie schnell Maus oder Finger die Kamera drehen", [0.5, 0.75, 1.0, 1.35, 1.8, 2.4], ["Sehr langsam", "Langsam", "Normal", "Flott", "Schnell", "Sehr schnell"]])
+			rows.append(["quality", "Grafik", "Weniger = flüssiger und schont den Akku", [0, 1, 2], ["Sparsam", "Ausgewogen", "Schön"]])
 		"sound":
 			rows.append(["volume_master", "Gesamt", "Lautstärke von allem", PERCENT, []])
 			rows.append(["volume_music", "Musik", "", PERCENT, []])

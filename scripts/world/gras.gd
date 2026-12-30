@@ -4,8 +4,8 @@ extends Node3D
 ## nur rund um sie: Felder wandern mit, die Halme eines Feldes sind immer gleich.
 
 const FIELD := 9.0
-const REACH := 5
-const BLADES := 420
+var reach := 5
+var blades := 420
 
 var haus: Haus
 var _mesh: ArrayMesh
@@ -40,6 +40,15 @@ func _ready() -> void:
 	_mesh.surface_set_material(0, m)
 
 
+## Andere Grafikstufe: neu säen.
+func refresh() -> void:
+	for k: Vector2i in _fields:
+		if _fields[k]:
+			_fields[k].queue_free()
+	_fields.clear()
+	_wait = 0.0
+
+
 func _process(delta: float) -> void:
 	_wait -= delta
 	if _wait > 0.0 or not visible or not is_instance_valid(haus.player) or not haus.player.is_inside_tree():
@@ -51,15 +60,15 @@ func _process(delta: float) -> void:
 	var cx := floori(at.x / FIELD)
 	var cz := floori(at.z / FIELD)
 	for k: Vector2i in _fields.keys():
-		if not out or absi(k.x - cx) > REACH or absi(k.y - cz) > REACH:
+		if not out or absi(k.x - cx) > reach or absi(k.y - cz) > reach:
 			if _fields[k]:
 				_fields[k].hide()
 				_free.append(_fields[k])
 			_fields.erase(k)
-	if not out:
+	if not out or blades <= 0:
 		return
 	var built := 0
-	for r in REACH + 1:
+	for r in reach + 1:
 		for x in range(cx - r, cx + r + 1):
 			for z in range(cz - r, cz + r + 1):
 				var k := Vector2i(x, z)
@@ -72,7 +81,7 @@ func _grow(k: Vector2i) -> MultiMeshInstance3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(k)
 	var list: Array[Transform3D] = []
-	for i in BLADES:
+	for i in blades:
 		var at := Vector3((k.x + rng.randf()) * FIELD, 0, (k.y + rng.randf()) * FIELD)
 		var h := Haus.to_house(at)
 		var p2 := Vector2(h.x, h.y)

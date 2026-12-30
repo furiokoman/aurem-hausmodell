@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bjx3tda0sd70y"
 path.s3tc="res://.godot/imported/tTweed.webp-114a32f04e61ebeecf489486c8df8b3a.s3tc.ctex"
+path.etc2="res://.godot/imported/tTweed.webp-114a32f04e61ebeecf489486c8df8b3a.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/tTweed.webp"
-dest_files=["res://.godot/imported/tTweed.webp-114a32f04e61ebeecf489486c8df8b3a.s3tc.ctex"]
+dest_files=["res://.godot/imported/tTweed.webp-114a32f04e61ebeecf489486c8df8b3a.s3tc.ctex", "res://.godot/imported/tTweed.webp-114a32f04e61ebeecf489486c8df8b3a.etc2.ctex"]
 
 [params]
 

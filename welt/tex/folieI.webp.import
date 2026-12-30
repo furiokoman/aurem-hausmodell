@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cl61ms0ioe2yr"
 path.s3tc="res://.godot/imported/folieI.webp-83698dd250398c6d98a4d47575280490.s3tc.ctex"
+path.etc2="res://.godot/imported/folieI.webp-83698dd250398c6d98a4d47575280490.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/folieI.webp"
-dest_files=["res://.godot/imported/folieI.webp-83698dd250398c6d98a4d47575280490.s3tc.ctex"]
+dest_files=["res://.godot/imported/folieI.webp-83698dd250398c6d98a4d47575280490.s3tc.ctex", "res://.godot/imported/folieI.webp-83698dd250398c6d98a4d47575280490.etc2.ctex"]
 
 [params]
 

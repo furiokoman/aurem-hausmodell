@@ -53,8 +53,15 @@ jobs:
       - name: Regeltest mit Bot
         run: |
           ~/godot/godot --headless --import
-          timeout 300 ~/godot/godot --headless --audio-driver Dummy --fixed-fps 60 res://tests/smoke.tscn
-          timeout 300 ~/godot/godot --headless --audio-driver Dummy --fixed-fps 60 res://tests/wege.tscn
+          spiel() { AUREM_TOUCH=$TOUCH timeout 900 ~/godot/godot --headless --audio-driver Dummy --fixed-fps 60 "res://tests/$1.tscn" -- "${@:2}"; }
+          TOUCH=0
+          spiel laden 2>&1 | tee laden.txt
+          ! grep -E "SCRIPT ERROR|Parse Error" laden.txt
+          spiel wege
+          spiel steigen
+          spiel prolog
+          spiel lauf 1 5 60
+          TOUCH=1 spiel touch
 
       - name: Exportieren
         run: |

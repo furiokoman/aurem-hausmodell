@@ -8,34 +8,42 @@ Zip in einen eigenen Ordner entpacken und `AuremHaus.exe` starten. Beim ersten S
 
 ## Was es gibt
 
-- Ein ganzes Haus als Open World: Keller, Erdgeschoss, Obergeschoss, Dachboden, Dach, Garten, Carport und Gartenhütte, mit Tag und Nacht
-- Fünf Kapitel mit fünf Bossen, 22 Lager der Masken, 17 Truhen, 18 Federn, 11 Wachfeuer mit Schnellreise
-- Schwertkombo, Block, Parade, Dash, Klettern, Gleiten und fünf Skills
-- Dorf mit Heilerin, Schmied und Nebenaufgabe, Stufen, bessere Klingen, Tränke
-- Karte für jedes Stockwerk, Wegweiser, Speichern, Tastatur und Controller
+Es ist das Spiel aus [side-scroller-rpg](https://github.com/furiokoman/side-scroller-rpg), nur ist die Welt das Haus.
+
+- Dieselben Skills, Evolutionen, Freischaltungen, Gegner, Bosse und Werte wie im 2D-Spiel
+- Prolog, Dorf und die Stages, verteilt auf fünf Regionen: Erdgeschoss, Keller, Einfahrt und Terrasse, Garten, Obergeschoss und Dachboden
+- Testmenü (F2 oder über die Pause): Level jeder Fähigkeit und der Figur einstellen, jede Stage starten, danach den alten Stand zurückholen
+- Hausplan, Weltkarte, Skilltree, Spielstände, Tastatur, Controller und Touch
+- Online-Koop und Versus gibt es in dieser Fassung nicht
 
 ## Steuerung
 
-| Tastatur und Maus | Controller | |
-|---|---|---|
-| WASD, Maus | Sticks | Laufen, Kamera |
-| Leertaste | A | Springen, zweimal in der Luft, halten zum Gleiten, an der Wand klettern |
-| Shift | B | Dash, halten zum Rennen |
-| Linksklick | X | Schwertkombo |
-| Rechtsklick | LT | Blocken, im letzten Moment Parade |
-| Q | R3 | Anvisieren |
-| 1 bis 5 | RB, LB, RT, Kreuz | Skills |
-| C | Kreuz unten | Heiltrank |
-| F | Y | Reden, öffnen, ausruhen |
-| M | View | Karte |
+| Tastatur und Maus | |
+|---|---|
+| WASD, Maus | Laufen, Kamera |
+| Leertaste | Springen, an der Wand halten zum Klettern |
+| Linksklick oder J | Angriff |
+| Rechtsklick oder E | Blocken |
+| 1 bis 5 | Skills |
+| U | Ultimate |
+| Q, X | Kampfstil, Klone |
+| V, C | Fliegen: hoch, runter |
+| F | Heiltrank |
+| R oder mittlere Maustaste | Anvisieren |
+| G | Reden |
+| M, Tab | Hausplan, Skilltree |
+| F2 | Testmenü |
+
+Alle Tasten lassen sich unter Einstellungen ändern. Am Handy: links laufen, rechts wischen zum Umsehen.
 
 ## Für die Entwicklung
 
 Godot 4.8, GDScript. `scenes/main.tscn` starten.
 
-- `data/`: Geschichte, Orte, Gegner und alle Werte der Figur
+- `data/`: Werte aus dem 2D-Spiel, dazu `orte.gd` mit allen Orten im Haus
 - `scripts/world/haus.gd`: das Haus. `Haus.SCALE` ist der Maßstab für alle Figuren: 10 heißt, die Wacht ist ein Zehntel so groß wie ein Mensch.
 - `welt/`: das fertige Haus. Neu bauen aus dem Hausmodell (three.js):
   `node tools/haus/export.mjs <Hausmodell> <Ausgabe>`, dann `godot --headless --script res://tools/haus/bake.gd -- <Ausgabe>`
-- `tests/smoke.tscn`: ein Bot spielt alle Kapitel. `tests/wege.tscn`: sind alle Orte zu Fuß erreichbar? `tests/bilder.tscn`: Bilder aus dem Spiel.
+- `tests/`: `prolog`, `lauf` (ein Bot spielt Stages), `gleich` (Vergleich mit dem 2D-Spiel), `wege` und `steigen` (ist alles erreichbar?), `touch`, `bilder`.
 - Jeder Push auf `main` baut und testet die Windows-Version und veröffentlicht sie als Release `pc-latest`. Installierte Spiele holen sie von dort.
+- Android: Export-Vorlage „Android“. Der Signaturschlüssel liegt nicht im Repo.

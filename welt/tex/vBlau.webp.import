@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cnr6veewtggwu"
 path.s3tc="res://.godot/imported/vBlau.webp-8098d3085d2920cedc48a585f5a08e34.s3tc.ctex"
+path.etc2="res://.godot/imported/vBlau.webp-8098d3085d2920cedc48a585f5a08e34.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/vBlau.webp"
-dest_files=["res://.godot/imported/vBlau.webp-8098d3085d2920cedc48a585f5a08e34.s3tc.ctex"]
+dest_files=["res://.godot/imported/vBlau.webp-8098d3085d2920cedc48a585f5a08e34.s3tc.ctex", "res://.godot/imported/vBlau.webp-8098d3085d2920cedc48a585f5a08e34.etc2.ctex"]
 
 [params]
 

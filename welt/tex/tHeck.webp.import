@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dyuxjb12wfx1i"
 path.s3tc="res://.godot/imported/tHeck.webp-ef86ae5431950063d559f15ba19d3a31.s3tc.ctex"
+path.etc2="res://.godot/imported/tHeck.webp-ef86ae5431950063d559f15ba19d3a31.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/tHeck.webp"
-dest_files=["res://.godot/imported/tHeck.webp-ef86ae5431950063d559f15ba19d3a31.s3tc.ctex"]
+dest_files=["res://.godot/imported/tHeck.webp-ef86ae5431950063d559f15ba19d3a31.s3tc.ctex", "res://.godot/imported/tHeck.webp-ef86ae5431950063d559f15ba19d3a31.etc2.ctex"]
 
 [params]
 

@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cisvynuvfrx11"
 path.s3tc="res://.godot/imported/tStick.webp-927b27a7ace274434535f71244448285.s3tc.ctex"
+path.etc2="res://.godot/imported/tStick.webp-927b27a7ace274434535f71244448285.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/tStick.webp"
-dest_files=["res://.godot/imported/tStick.webp-927b27a7ace274434535f71244448285.s3tc.ctex"]
+dest_files=["res://.godot/imported/tStick.webp-927b27a7ace274434535f71244448285.s3tc.ctex", "res://.godot/imported/tStick.webp-927b27a7ace274434535f71244448285.etc2.ctex"]
 
 [params]
 

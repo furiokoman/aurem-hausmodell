@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cd2i0oo7mvsh2"
 path.s3tc="res://.godot/imported/rohI.webp-da120647c9f1491e0c3d04aadfedc7c2.s3tc.ctex"
+path.etc2="res://.godot/imported/rohI.webp-da120647c9f1491e0c3d04aadfedc7c2.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/rohI.webp"
-dest_files=["res://.godot/imported/rohI.webp-da120647c9f1491e0c3d04aadfedc7c2.s3tc.ctex"]
+dest_files=["res://.godot/imported/rohI.webp-da120647c9f1491e0c3d04aadfedc7c2.s3tc.ctex", "res://.godot/imported/rohI.webp-da120647c9f1491e0c3d04aadfedc7c2.etc2.ctex"]
 
 [params]
 

@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://q34fwtr60wtk"
 path.s3tc="res://.godot/imported/tKiefer.webp-bb562f7050d6e52a040614bb187a2504.s3tc.ctex"
+path.etc2="res://.godot/imported/tKiefer.webp-bb562f7050d6e52a040614bb187a2504.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/tKiefer.webp"
-dest_files=["res://.godot/imported/tKiefer.webp-bb562f7050d6e52a040614bb187a2504.s3tc.ctex"]
+dest_files=["res://.godot/imported/tKiefer.webp-bb562f7050d6e52a040614bb187a2504.s3tc.ctex", "res://.godot/imported/tKiefer.webp-bb562f7050d6e52a040614bb187a2504.etc2.ctex"]
 
 [params]
 

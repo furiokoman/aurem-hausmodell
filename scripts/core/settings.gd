@@ -16,7 +16,7 @@ const GamepadScript := preload("res://scripts/core/gamepad.gd")
 const SAVE_PATH := "user://settings.cfg"
 
 const SAVED := {
-	"video": ["fullscreen", "window_height", "render_height", "vsync"],
+	"video": ["fullscreen", "window_height", "render_height", "vsync", "quality"],
 	"audio": ["volume_master", "volume_music", "volume_sfx", "muted"],
 	"touch": ["touch_opacity", "touch_size", "touch_mirror"],
 	"access": ["color_filter", "ui_scale", "shake", "reduce_flashes", "dim_background", "mouse_speed",
@@ -38,6 +38,8 @@ var fullscreen := false
 var window_height := 720
 var render_height := 0         # fullscreen: 0 = the screen's own resolution
 var vsync := true
+## 0 sparsam, 1 ausgewogen, 2 schön (Haus.apply_quality). Am Handy beginnt es bei 1.
+var quality := 2
 # --- Audio, 0..1 ---
 var volume_master := 1.0
 var volume_music := 1.0
@@ -68,6 +70,8 @@ var _render_lowered := false
 func _enter_tree() -> void:
 	# The PC version starts in fullscreen; runs from the editor stay a window.
 	fullscreen = has_window() and OS.has_feature("template")
+	if OS.has_feature("mobile"):
+		quality = 1
 	for section: String in SAVED:
 		for key: String in SAVED[section]:
 			_defaults[key] = get(key)
@@ -168,7 +172,7 @@ func _apply_window() -> void:
 ## for a smaller screen; the camera (fx/shake_camera.gd) makes up for it.
 func _apply_scale() -> void:
 	var root := get_tree().root
-	var touch := DisplayServer.is_touchscreen_available()
+	var touch: bool = GameInputScript.touch_device()
 	if touch:
 		ui_scale = 1.0   # the phone layout is as big as it can get
 	var base := (TOUCH_BASE_SIZE if touch else BASE_SIZE) / ui_scale

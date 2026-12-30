@@ -71,6 +71,28 @@ func _scene(a: String, file: String) -> void:
 		"warte":
 			await frames(int(w[1]))
 			return
+		"frei":    # nur die Wacht und ein Gegner im Garten
+			await stage(3)
+			main.director.set_physics_process(false)
+			for e: Node in main.find_children("*", "CharacterBody3D", true, false):
+				if e is Enemy:
+					e.queue_free()
+			var at := Haus.p(float(w[1]) if w.size() > 1 else 3.6, 14.6, 0.0)
+			at.y = Flat.ground(at + Vector3.UP * 5.0)
+			main.director.put_player(at, at + Vector3(-5, 0, 0))
+			p.undying = true
+			for i in 3:
+				var e: Enemy = main.director.make(["grunt", "brute", "grunt"][i] if EnemyData.TYPES.has("brute") else EnemyData.TYPES.keys()[i])
+				e.position = at + Vector3(-4.0 - i * 1.5, 0.1, (i - 1) * 1.6)
+				main.director.add_child(e)
+				e.hp = 99999.0
+				e.max_hp = 99999.0
+				e.stunned = 99.0
+			main.hud._story_t = 0.0
+			main.hud._banner_t = 0.0
+			main.hud._time = 99.0
+			await frames(10)
+			return
 		"weg":     # Story und Banner weg, für ein freies Bild
 			main.hud._story_t = 0.0
 			main.hud._banner_t = 0.0

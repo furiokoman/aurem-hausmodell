@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://7g06tbjiy5to"
 path.s3tc="res://.godot/imported/tBaum.webp-ae7a00684bf2da76bf28df9c84b94c41.s3tc.ctex"
+path.etc2="res://.godot/imported/tBaum.webp-ae7a00684bf2da76bf28df9c84b94c41.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/tBaum.webp"
-dest_files=["res://.godot/imported/tBaum.webp-ae7a00684bf2da76bf28df9c84b94c41.s3tc.ctex"]
+dest_files=["res://.godot/imported/tBaum.webp-ae7a00684bf2da76bf28df9c84b94c41.s3tc.ctex", "res://.godot/imported/tBaum.webp-ae7a00684bf2da76bf28df9c84b94c41.etc2.ctex"]
 
 [params]
 

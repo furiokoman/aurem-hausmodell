@@ -310,7 +310,7 @@ func goal() -> Vector3:
 	for i in groups.places.size():
 		if not MapGen.won.has(i):
 			# Wer davon wach ist, kommt von selbst: gezeigt wird, wer noch steht.
-			var sleeping := groups.members(i).filter(func(e: Enemy) -> bool: return not e.awake)
+			var sleeping := groups.members(i).filter(func(e: Variant) -> bool: return is_instance_valid(e) and not e.awake)
 			if not sleeping.is_empty():
 				return sleeping[0].home
 	return boss_place if not _boss_started else Vector3.INF

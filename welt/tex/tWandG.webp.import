@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dxw0tyqkr8c1a"
 path.s3tc="res://.godot/imported/tWandG.webp-31d269a9e3e463602eadd285209231e0.s3tc.ctex"
+path.etc2="res://.godot/imported/tWandG.webp-31d269a9e3e463602eadd285209231e0.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/tWandG.webp"
-dest_files=["res://.godot/imported/tWandG.webp-31d269a9e3e463602eadd285209231e0.s3tc.ctex"]
+dest_files=["res://.godot/imported/tWandG.webp-31d269a9e3e463602eadd285209231e0.s3tc.ctex", "res://.godot/imported/tWandG.webp-31d269a9e3e463602eadd285209231e0.etc2.ctex"]
 
 [params]
 

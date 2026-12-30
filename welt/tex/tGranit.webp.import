@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://uo7btmjq44cq"
 path.s3tc="res://.godot/imported/tGranit.webp-1d8c1293d38f8bebde43a2be3b271a3f.s3tc.ctex"
+path.etc2="res://.godot/imported/tGranit.webp-1d8c1293d38f8bebde43a2be3b271a3f.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/tGranit.webp"
-dest_files=["res://.godot/imported/tGranit.webp-1d8c1293d38f8bebde43a2be3b271a3f.s3tc.ctex"]
+dest_files=["res://.godot/imported/tGranit.webp-1d8c1293d38f8bebde43a2be3b271a3f.s3tc.ctex", "res://.godot/imported/tGranit.webp-1d8c1293d38f8bebde43a2be3b271a3f.etc2.ctex"]
 
 [params]
 

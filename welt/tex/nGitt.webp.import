@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cy6jpbgoepxo1"
 path.s3tc="res://.godot/imported/nGitt.webp-39a8d024f750bf2f4475fb8c31ce296f.s3tc.ctex"
+path.etc2="res://.godot/imported/nGitt.webp-39a8d024f750bf2f4475fb8c31ce296f.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/nGitt.webp"
-dest_files=["res://.godot/imported/nGitt.webp-39a8d024f750bf2f4475fb8c31ce296f.s3tc.ctex"]
+dest_files=["res://.godot/imported/nGitt.webp-39a8d024f750bf2f4475fb8c31ce296f.s3tc.ctex", "res://.godot/imported/nGitt.webp-39a8d024f750bf2f4475fb8c31ce296f.etc2.ctex"]
 
 [params]
 

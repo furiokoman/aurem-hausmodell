@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://x36drn7ofnnq"
 path.s3tc="res://.godot/imported/tKiesG.webp-be10d253afc359ccb18aa1815bf80d6c.s3tc.ctex"
+path.etc2="res://.godot/imported/tKiesG.webp-be10d253afc359ccb18aa1815bf80d6c.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/tKiesG.webp"
-dest_files=["res://.godot/imported/tKiesG.webp-be10d253afc359ccb18aa1815bf80d6c.s3tc.ctex"]
+dest_files=["res://.godot/imported/tKiesG.webp-be10d253afc359ccb18aa1815bf80d6c.s3tc.ctex", "res://.godot/imported/tKiesG.webp-be10d253afc359ccb18aa1815bf80d6c.etc2.ctex"]
 
 [params]
 

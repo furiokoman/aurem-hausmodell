@@ -4,15 +4,16 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://cf2bs62g1tqxc"
 path.s3tc="res://.godot/imported/nMaschG.webp-1df25469e885f028a940b7e3ac3f4065.s3tc.ctex"
+path.etc2="res://.godot/imported/nMaschG.webp-1df25469e885f028a940b7e3ac3f4065.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 
 [deps]
 
 source_file="res://welt/tex/nMaschG.webp"
-dest_files=["res://.godot/imported/nMaschG.webp-1df25469e885f028a940b7e3ac3f4065.s3tc.ctex"]
+dest_files=["res://.godot/imported/nMaschG.webp-1df25469e885f028a940b7e3ac3f4065.s3tc.ctex", "res://.godot/imported/nMaschG.webp-1df25469e885f028a940b7e3ac3f4065.etc2.ctex"]
 
 [params]
 

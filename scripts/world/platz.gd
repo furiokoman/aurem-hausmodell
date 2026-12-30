@@ -25,13 +25,22 @@ static func around(at: Array, f: String, n: int, r: float, gap := 0.16, top := f
 	var key := "%s%s%d%s%s" % [at, f, n, r, top]
 	if _known.has(key):
 		return _known[key]
+	var out := _search(at, f, n, r, gap, top, 0.3 if f == "A" else 0.14)
+	if out.is_empty() and f == "A":
+		# Terrasse und Stufen liegen höher als das Gelände darunter
+		out = _search(at, f, n, r, gap, top, 0.75)
+	_known[key] = out
+	return out
+
+
+static func _search(at: Array, f: String, n: int, r: float, gap: float, top: bool, high: float) -> Array:
 	var out := []
 	var tries := 90 if n <= 1 else 150
 	for i in tries:
 		var off := Vector2.from_angle(i * 2.4) * r * sqrt(i / float(tries))
 		var x: float = at[0] + off.x
 		var y: float = at[1] + off.y
-		var p := _at(x, y, f, top)
+		var p := _at(x, y, f, top, high)
 		if not p.is_finite():
 			continue
 		if out.any(func(q: Vector3) -> bool: return q.distance_to(p) < gap * Haus.SCALE):
@@ -41,11 +50,10 @@ static func around(at: Array, f: String, n: int, r: float, gap := 0.16, top := f
 		out.append(p)
 		if out.size() >= n:
 			break
-	_known[key] = out
 	return out
 
 
-static func _at(x: float, y: float, f: String, top: bool) -> Vector3:
+static func _at(x: float, y: float, f: String, top: bool, high: float) -> Vector3:
 	var z0 := floor_z(x, y, f)
 	var from := z0 + 1.0
 	if top:
@@ -54,7 +62,7 @@ static func _at(x: float, y: float, f: String, top: bool) -> Vector3:
 	if not hit or hit.normal.y < 0.85:
 		return Vector3.INF
 	var z := Haus.to_house(hit.position).z
-	if not top and absf(z - z0) > (0.3 if f == "A" else 0.14):
+	if not top and absf(z - z0) > high:
 		return Vector3.INF
 	if top and z - z0 < 0.2:
 		return Vector3.INF

@@ -22,7 +22,7 @@ const LIFE := 0.45
 ## Outer glow size (x thickness) per tier.
 const GLOW := [1.5, 2.1, 2.8, 3.3]
 ## How far the sun at the grip may reach back over the player (px).
-const MUZZLE_BACK := 67.0
+const MUZZLE_BACK := 0.0    # im Raum steht die Kamera dahinter
 
 
 func _ready() -> void:
