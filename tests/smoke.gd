@@ -142,8 +142,10 @@ func _movement() -> void:
 	check(p.global_position.distance_to(from) > 2.0, "Dash")
 	# Durch die Tür vom Küchenzimmer ins Bücherzimmer, dann Stiege hinauf und hinunter
 	await _walk("Kamin zum Flur", [[2.75, 7.6, 0.3], [2.6, 8.9], [2.6, 7.6], [6.2, 7.6], [6.2, 8.9]], "E")
-	await _walk("Stiege hinauf", [[6.4, 3.4, 0.3]], "E")
-	await _stairs()
+	await _walk("Stiege hinauf", [[6.0, 0.9, 0.25], [6.6, 0.85], [7.6, 0.85], [8.3, 0.75], [8.4, 1.5], [8.1, 2.2], [7.5, 2.1], [6.3, 2.05]], "O")
+	await _walk("Stiege hinunter", [[6.3, 2.05, 3.15], [7.5, 2.1], [8.1, 2.2], [8.4, 1.5], [8.3, 0.75], [7.6, 0.85], [6.0, 0.9]], "E")
+	await _walk("Kellerstiege hinunter", [[6.2, 2.04, 0.25], [7.4, 2.0], [8.2, 2.05], [8.35, 1.2], [8.0, 0.8], [7.2, 0.8], [6.0, 0.9]], "K")
+	await _walk("Kellerstiege hinauf", [[6.0, 0.9, -1.9], [7.2, 0.8], [8.0, 0.8], [8.35, 1.2], [8.2, 2.05], [7.4, 2.0], [6.2, 2.04]], "E")
 	# Klettern an einer Wand
 	await put(5.6, 9.6, 0.3)
 	await _climb()
@@ -179,10 +181,6 @@ func _walk(what: String, path: Array, f: String) -> void:
 			check(false, "%s: Punkt %d erreicht (steht bei %s)" % [what, i, Haus.to_house(p.global_position)])
 			return
 	check(Haus.floor_at(p.global_position + Vector3.UP * 0.2) == f, what)
-
-
-func _stairs() -> void:
-	pass
 
 
 func _climb() -> void:
