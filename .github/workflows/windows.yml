@@ -1,0 +1,136 @@
+# Baut bei jeder Änderung auf main die Windows-Version, testet sie auch auf
+# einem echten Windows und veröffentlicht sie als Release "pc-latest".
+# Installierte Spiele laden sie von dort selbst (scripts/core/updater.gd).
+# Pull Requests bauen und testen nur.
+name: Windows-Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  GODOT: 4.8-stable
+  TEMPLATES: 4.8.stable
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Godot und Export-Vorlagen aus dem Cache
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT }}-windows-linux
+
+      - name: Godot und Export-Vorlagen laden
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT}"
+          mkdir -p ~/godot
+          curl -fsSL -o /tmp/godot.zip "${BASE}/Godot_v${GODOT}_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot
+          mv ~/godot/Godot_v${GODOT}_linux.x86_64 ~/godot/godot
+          curl -fsSL -o /tmp/templates.tpz "${BASE}/Godot_v${GODOT}_export_templates.tpz"
+          T=~/.local/share/godot/export_templates/${TEMPLATES}
+          mkdir -p "$T"
+          unzip -q -j /tmp/templates.tpz templates/version.txt templates/windows_release_x86_64.exe templates/linux_release.x86_64 -d "$T"
+          rm /tmp/godot.zip /tmp/templates.tpz
+
+      - name: Regeltest mit Bot
+        run: |
+          ~/godot/godot --headless --import
+          timeout 300 ~/godot/godot --headless --audio-driver Dummy --fixed-fps 60 res://tests/smoke.tscn
+          timeout 300 ~/godot/godot --headless --audio-driver Dummy --fixed-fps 60 res://tests/wege.tscn
+
+      - name: Exportieren
+        run: |
+          mkdir -p build/windows build/older
+          printf 'extends RefCounted\nconst SHA := "%s"\nconst BUILD := %s\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" > build_info.gd
+          ~/godot/godot --headless --export-release Windows build/windows/AuremHaus.exe
+          (cd build/windows && zip -q ../AuremHaus-Windows.zip AuremHaus.exe)
+          # Dasselbe Spiel mit älterer Nummer, nur für den Update-Test.
+          printf 'extends RefCounted\nconst SHA := "older"\nconst BUILD := 0\n' > build_info.gd
+          ~/godot/godot --headless --export-release Windows build/older/AuremHaus.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: build/AuremHaus-Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: older
+          path: build/older/AuremHaus.exe
+          retention-days: 1
+
+  test:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: build
+      - uses: actions/download-artifact@v4
+        with:
+          name: older
+          path: older
+
+      - name: Das Spiel startet unter Windows
+        shell: bash
+        run: |
+          7z x -ostart build/AuremHaus-Windows.zip > /dev/null
+          start/AuremHaus.exe --headless --quit-after 300 | tee log.txt
+          grep -q "Build $GITHUB_RUN_NUMBER" log.txt
+          ! grep -v "still in use at exit" log.txt | grep -E "SCRIPT ERROR|^ERROR"
+
+      - name: Ein älterer Build aktualisiert sich selbst
+        shell: bash
+        run: tests/run_update.sh older/AuremHaus.exe build "$GITHUB_SHA" "$GITHUB_RUN_NUMBER"
+
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
+          path: build
+      - name: Veröffentlichen
+        run: |
+          python3 tools/version.py build "https://github.com/${GITHUB_REPOSITORY}/releases/download/pc-latest" "$GITHUB_SHA" "$GITHUB_RUN_NUMBER"
+          cat > notes.md <<EOF
+          Neueste Windows-Version (Build ${GITHUB_RUN_NUMBER}).
+
+          AuremHaus-Windows.zip herunterladen, in einen eigenen Ordner entpacken und AuremHaus.exe starten. Windows warnt beim ersten Start vor einem unbekannten Herausgeber: „Weitere Informationen“, dann „Trotzdem ausführen“.
+
+          Danach hält sich das Spiel selbst aktuell: Es lädt neue Versionen im Hintergrund und wechselt beim Beenden.
+          EOF
+          gh release view pc-latest > /dev/null 2>&1 || gh release create pc-latest --target "$GITHUB_SHA" --title "Aurem im Hausmodell für Windows" --notes-file notes.md
+          gh release edit pc-latest --notes-file notes.md
+          # Erst das Spiel, dann die Nummer: Passt etwas noch nicht zusammen,
+          # merkt das Spiel es an der Prüfsumme und versucht es später wieder.
+          gh release upload pc-latest build/AuremHaus-Windows.zip --clobber
+          gh release upload pc-latest build/version.json --clobber

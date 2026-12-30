@@ -1,0 +1,59 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Aurem im Hausmodell"
+config/description="Open-World-RPG: die Wacht, so groß wie ein Finger, in einem ganzen Haus"
+run/main_scene="res://scenes/main.tscn"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="Aurem im Hausmodell"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+config/icon="res://icon.png"
+boot_splash/bg_color=Color(0.03, 0.03, 0.07, 1)
+boot_splash/show_image=false
+
+[autoload]
+
+Game="*res://scripts/game/spielstand.gd"
+GameInput="*res://scripts/core/game_input.gd"
+Sfx="*res://scripts/core/sfx.gd"
+GameFeel="*res://scripts/core/game_feel.gd"
+Updater="*res://scripts/core/updater.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[layer_names]
+
+3d_physics/layer_1="world"
+3d_physics/layer_2="player"
+3d_physics/layer_3="enemies"
+3d_physics/layer_4="grenze"
+
+[physics]
+
+common/physics_ticks_per_second=60
+3d/physics_engine="Jolt Physics"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+anti_aliasing/quality/msaa_3d=2
+occlusion_culling/use_occlusion_culling=true
+lights_and_shadows/directional_shadow/size=2048
+limits/opengl/max_lights_per_object=12
+textures/vram_compression/import_s3tc_bptc=true
+environment/defaults/default_clear_color=Color(0.03, 0.03, 0.07, 1)
+
+[shader_globals]
+
+wacht={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
