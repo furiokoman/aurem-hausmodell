@@ -819,7 +819,6 @@ func _try_dash(dir: float) -> void:
 
 ## Fell into a pit: back to the last solid ground, for a bit of HP. Never
 ## deadly, a fall is a slip, not a defeat.
-const FALL_DAMAGE := 0.08
 var _safe_pos := Vector3.ZERO
 var _has_safe := false
 
@@ -834,10 +833,7 @@ func _check_fall() -> void:
 	vel = Vector2.ZERO
 	side_vel = Vector3.ZERO
 	if state != State.DEAD:
-		hp = maxf(1.0, hp - stats.max_hp * FALL_DAMAGE)
-		_iframes = 1.2
-		GameFeel.text_popup(gp + Vector2(0, -110), "Abgestürzt", Color(1.0, 0.6, 0.5))
-		Sfx.play("hurt")
+		_iframes = 1.2      # im Haus gibt es keine Gruben: das kostet kein Leben
 
 
 func is_on_solid() -> bool:

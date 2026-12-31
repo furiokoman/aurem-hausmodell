@@ -52,6 +52,15 @@ func run() -> void:
 			if space.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * 400.0, 1)).is_empty():
 				holes += 1
 	check(holes == 0, "unter dem Haus ist überall Grund (%d Löcher)" % holes)
+	var gaps := 0
+	for x in range(-54, 91, 2):
+		for y in range(-45, 338, 2):
+			var top := Haus.p(x / 10.0 + 0.03, y / 10.0 + 0.03, 14.0)
+			if space.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * 400.0, 1)).is_empty():
+				gaps += 1
+				if gaps < 12:
+					print("       Loch bei %.1f, %.1f" % [x / 10.0, y / 10.0])
+	check(gaps == 0, "auch das Grundstück hat keine Löcher (%d)" % gaps)
 	# Fest bleiben nur Gelände, Keller und das Nachbarhaus
 	var high := 0
 	for z: Dictionary in b._cells:

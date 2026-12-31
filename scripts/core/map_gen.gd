@@ -33,7 +33,7 @@ static func floor_at(x: float, y := NAN) -> float:
 
 
 static func fallen(at: Vector2) -> bool:
-	return -at.y / Flat.PX < -36.0
+	return -at.y / Flat.PX < -24.0      # der Kellerboden liegt bei -20
 
 
 static func shaft_at(_x: float) -> bool:

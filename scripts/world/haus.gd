@@ -18,7 +18,7 @@ const FLOOR_NAMES := {"K": "Keller", "E": "Erdgeschoss", "O": "Obergeschoss", "D
 ## Sichtweite der kleinen und mittleren Dinge in Räumen
 const RANGE := {"k": 55.0, "m": 100.0}
 ## Grenzen des Grundstücks: x0, x1, y0, y1
-const PLOT := [-6.0, 9.35, -5.6, 35.4]
+const PLOT := [-5.5, 9.1, -4.6, 33.8]
 const DAY := 1500.0        # Sekunden für einen Tag
 
 static var info := {}
@@ -400,7 +400,7 @@ func _earth() -> void:
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
 	body.collision_mask = 0
-	var size := Vector3(9.4, 0.8, 12.6) * SCALE
+	var size := Vector3(9.6, 0.8, 13.6) * SCALE
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size
@@ -415,7 +415,7 @@ func _earth() -> void:
 	m.roughness = 1.0
 	mi.material_override = m
 	body.add_child(mi)
-	body.position = p(4.55, 6.25, -2.09 - 0.4)
+	body.position = p(4.45, 6.75, -2.09 - 0.4)
 	add_child(body)
 
 
