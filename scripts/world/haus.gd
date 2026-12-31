@@ -381,6 +381,7 @@ func _borders() -> void:
 			[(x0 + x1) / 2, y0 - 0.5, x1 - x0 + 2, 1.0], [(x0 + x1) / 2, y1 + 0.5, x1 - x0 + 2, 1.0]]:
 		_wall(p(q[0], q[1], 9.0), Vector3(q[2], 26.0, q[3]) * SCALE)
 	_ladder()
+	_earth()
 	# Was hinter dem Zaun liegt
 	var far := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
@@ -392,6 +393,30 @@ func _borders() -> void:
 	far.material_override.set_shader_parameter("color", Color(0.40, 0.43, 0.27))
 	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(far)
+
+
+## Erde unter dem Keller: Wo Mauern standen, bleibt nach einem Abriss Grund.
+func _earth() -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var size := Vector3(9.4, 0.8, 12.6) * SCALE
+	var col := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	col.shape = box
+	body.add_child(col)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.20, 0.15, 0.11)
+	m.roughness = 1.0
+	mi.material_override = m
+	body.add_child(mi)
+	body.position = p(4.55, 6.25, -2.09 - 0.4)
+	add_child(body)
 
 
 ## Fuß der Leiter zum Dachboden.

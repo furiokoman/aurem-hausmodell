@@ -52,6 +52,9 @@ var _chips: Array[GPUParticles3D] = []
 var _chip_i := 0
 var _snd_t := 0.0
 var _down := false
+var _sweep: Array = []
+var _sweep_at := 0
+var _sweep_again := false
 var _cuts: Array = []
 var _shown: Array = []
 var _free_back := false
@@ -280,9 +283,12 @@ func _physics_process(delta: float) -> void:
 				break
 		if not _todo.is_empty() and _new.size() < 400:
 			ready_now = []
+		_wake()
 	if not ready_now.is_empty():
 		_new = []
 		_land(ready_now)
+	if not _sweep.is_empty():
+		_sweep_step()
 	if not _queue.is_empty():
 		_crumble()
 	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
@@ -368,7 +374,7 @@ func _land(l: Array) -> void:
 			puffs += 1
 			_puff(c, h.length(), i)
 	_dirty = true
-	_wake(l)
+	_wake()
 
 
 ## Zeit, bis es mit vy nach oben startend um `deep` gefallen ist.
@@ -383,25 +389,26 @@ func _set1(i: int, v: Vector3, t: float) -> void:
 	_d1[i * 4 + 3] = t
 
 
-## Schutt, dem jetzt der Boden fehlt, fällt weiter.
-func _wake(l: Array) -> void:
-	var box := AABB()
-	var any := false
-	for e: Array in l:
-		if is_floor(e[0]) or list.halb[e[0]].y < 2.0:
-			var b := AABB(list.mitte[e[0]] - list.halb[e[0]] - Vector3.ONE * 0.6, list.halb[e[0]] * 2.0 + Vector3(1.2, 2.5, 1.2))
-			box = b if not any else box.merge(b)
-			any = true
-	if not any or box.size.length() > 90.0 and l.size() < 3:
-		return
+## Schutt, dem jetzt der Boden fehlt, fällt weiter: Nach jedem Bruch geht
+## die Liste einmal durch, ein paar hundert Stücke je Schritt.
+func _wake() -> void:
+	if _sweep.is_empty():
+		_sweep = _lying.keys()
+		_sweep_at = 0
+	else:
+		_sweep_again = true
+
+
+func _sweep_step() -> void:
 	var space := get_world_3d().direct_space_state
 	var ray := PhysicsRayQueryParameters3D.new()
 	ray.collision_mask = 1
-	var count := 0
-	for i: int in _lying:
-		var p: Vector3 = _lying[i]
-		if not box.has_point(p) or _t - _d1[i * 4 + 3] < _d2[i * 4]:
+	var end := mini(_sweep_at + 350, _sweep.size())
+	for k in range(_sweep_at, end):
+		var i: int = _sweep[k]
+		if gone[i] != 1 or not _lying.has(i):
 			continue
+		var p: Vector3 = _lying[i]
 		ray.from = p + Vector3.UP * 0.4
 		ray.to = p + Vector3.DOWN * 130.0
 		var down := space.intersect_ray(ray)
@@ -409,14 +416,17 @@ func _wake(l: Array) -> void:
 		if y > p.y - 0.4:
 			continue
 		var was := _d2[i * 4]
-		var dur := _time_down(_d1[i * 4 + 1], list.mitte[i].y - y - 0.2)
-		_d2[i * 4] = dur
-		_d1[i * 4 + 3] = _t - was
+		_d2[i * 4] = _time_down(_d1[i * 4 + 1], list.mitte[i].y - y - 0.2)
+		if _t - _d1[i * 4 + 3] > was:      # lag schon: fällt ab hier weiter
+			_d1[i * 4 + 3] = _t - was
 		_lying[i] = Vector3(p.x, y, p.z)
 		_dirty = true
-		count += 1
-		if count > 300:
-			break
+	_sweep_at = end
+	if end >= _sweep.size():
+		_sweep = []
+		if _sweep_again:
+			_sweep_again = false
+			_wake()
 
 
 # --- Halt -------------------------------------------------------------------
@@ -536,6 +546,8 @@ func _heal(at_once: bool) -> void:
 			for c: int in _cell_of.get(i, PackedInt32Array()):
 				_dead_cells[c] = true
 	_lying = {}
+	_sweep = []
+	_sweep_again = false
 	_dirty = true
 	if at_once:
 		_settle_back()

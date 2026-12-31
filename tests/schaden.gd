@@ -44,6 +44,22 @@ func run() -> void:
 	check(b.left() < 0.12, "Abriss: noch %d %% stehen, %d ms gerechnet, längster Schritt %d ms" % [int(b.left() * 100.0), Time.get_ticks_msec() - t, worst])
 	await frames(120)
 	check(Haus.to_house(p.global_position).z > -2.6 and p.is_alive(), "die Wacht steht auf festem Grund, Höhe %.2f" % Haus.to_house(p.global_position).z)
+	await frames(240)
+	var holes := 0
+	for x in range(1, 90, 3):
+		for y in range(1, 124, 3):
+			var top := Haus.p(x / 10.0, y / 10.0, 14.0)
+			if space.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * 400.0, 1)).is_empty():
+				holes += 1
+	check(holes == 0, "unter dem Haus ist überall Grund (%d Löcher)" % holes)
+	var hang := 0
+	for i: int in b._lying:
+		if b._lying[i].y < -60.0:      # am Rand der Welt hinausgefallen, unsichtbar
+			continue
+		var q := PhysicsRayQueryParameters3D.create(b._lying[i] + Vector3.UP * 0.4, b._lying[i] + Vector3.DOWN * 1.0, 1)
+		if space.intersect_ray(q).is_empty():
+			hang += 1
+	check(hang < 30, "kein Schutt hängt in der Luft (%d)" % hang)
 	# Die nächste Stage beginnt im heilen Haus
 	await stage(2)
 	await frames(30)
