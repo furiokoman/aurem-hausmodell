@@ -161,6 +161,7 @@ func _set_ssj_stage(stage: int) -> void:
 	var col: Color = SkillData.MODES.super_saiyan.color
 	explode(player.gp + Vector2(0, -44), 160.0 + 40.0 * ssj_stage, 14.0 * ssj_stage, col, 650.0)
 	GameFeel.shake(10.0 + 4.0 * ssj_stage)
+	Sfx.play("thunder", 1.0)
 	GameFeel.hitstop(0.1)
 	Sfx.play("aura", 0.9 + 0.1 * ssj_stage)
 	GameInput.vibrate(120)
@@ -200,6 +201,7 @@ func _try_ultimate(ssj := 1) -> void:
 	# Activation burst (bigger for fused evolutions and higher Sonnenform stages)
 	explode(player.gp + Vector2(0, -44), 200.0 * (1.0 + 0.3 * (modes.size() - 1) + 0.2 * maxi(0, ssj_stage - 1)), 20.0 * modes.size(), col, 700.0)
 	GameFeel.shake(14.0)
+	Sfx.play("thunder", 0.9)
 	GameFeel.hitstop(0.12)
 	for m: String in modes:
 		player.train(m, MasteryData.EVO_XP_TRANSFORM)

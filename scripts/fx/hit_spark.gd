@@ -9,10 +9,14 @@ static var _mat: StandardMaterial3D
 var _rays: Array[Dictionary] = []
 var _color := Color.WHITE
 var _t := 0.0
+var big := 0.0
+var way := Vector3.ZERO
 
 
 func setup(dir: Vector3, color: Color, size: float) -> void:
 	_color = color
+	big = size
+	way = dir
 	for i in 11:
 		var d := (Vector3(randf_range(-1, 1), randf_range(-0.7, 1), randf_range(-1, 1)).normalized() + dir.normalized() * 0.8).normalized()
 		_rays.append({"d": d, "l": randf_range(0.5, 1.5) * size, "w": randf_range(0.03, 0.08) * size})
@@ -22,9 +26,17 @@ func setup(dir: Vector3, color: Color, size: float) -> void:
 		_mat.vertex_color_use_as_albedo = true
 		_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		if Haus.keep and Haus.keep.rich:
+			_mat.albedo_color = Color(4, 4, 4)
 		_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mesh = ImmediateMesh.new()
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _ready() -> void:
+	# Kräftige Treffer blitzen auf und werfen Funken in den Raum.
+	if big >= 1.0 and GameFeel.quiet == 0:
+		Wucht.impact(global_position, way, _color, clampf(big * 0.6, 0.5, 1.4))
 
 
 func _process(delta: float) -> void:

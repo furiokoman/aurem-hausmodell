@@ -14,7 +14,6 @@ extends Blatt
 ## swings and evolutions.
 const USED := {"getsuga": ["getsuga"], "ki": ["kamehameha"], "shadow": ["clones"]}
 
-const MapObject := preload("res://scripts/core/map_object.gd")
 
 var player            # owner, provides deal_damage()
 var style := "shot"
@@ -45,11 +44,60 @@ var splits := false
 var _t := 0.0
 var _hit: Array[Node] = []
 var _tick := 0.0
+var _body: Node3D            # Leuchten im Raum (scripts/fx/wucht.gd)
+var _blades: Array[MeshInstance3D] = []
 
 
 func _ready() -> void:
+	_light_up()
 	flat_mode = "achse" if style != "air_ball" else "bild"
 	_set_slim()
+
+
+## Der Schnitt als glühende Sichel im Raum, mit Licht und Glutspur.
+func _light_up() -> void:
+	var c := _color()
+	if owner_color.a > 0.0:
+		c = Color(owner_color, 1.0)
+	_body = Node3D.new()
+	add_child(_body)
+	match style:
+		"getsuga":
+			var hell := 5.0 if tier < 3 else 7.0
+			for i in [3, 6, 9, 9][clampi(tier, 0, 3)]:
+				_blades.append(Wucht.piece(_body, "sichel", Wucht.energy(Wucht.CUT, c, c.lerp(Color.WHITE, 0.75), hell * (1.0 if i % 3 == 0 else 0.6))))
+			Wucht.glow(_body, c, 6.0 + 3.0 * size_scale, 6.0, true)
+			Wucht.spray(_body, "glut", c.lerp(Color.WHITE, 0.2), int(26 + 10 * tier), clampf(size_scale * 1.1, 0.7, 3.0), false)
+			if bankai or tier >= 2:
+				Wucht.spray(_body, "funken", c, 24, clampf(size_scale * 0.6, 0.5, 1.6), false)
+		"ki":
+			var b := Wucht.piece(_body, "ball", Wucht.energy(Wucht.BALL, c, Color.WHITE, 6.0))
+			b.scale = Vector3(0.16, 0.16, 0.42)
+			Wucht.glow(_body, c, 5.0, 3.0)
+			Wucht.spray(_body, "glut", c, 14, 0.4, false)
+		"tide_wave":
+			Wucht.glow(_body, c, 12.0, 4.0)
+			Wucht.spray(_body, "glut", Color(0.8, 0.95, 1.0), 60, 2.6, false)
+		"air_ball":
+			var b := Wucht.piece(_body, "ball", Wucht.energy(Wucht.SHOCK, c, Color.WHITE, 3.0))
+			b.scale = Vector3.ONE * 0.6
+			Wucht.glow(_body, c, 4.0, 2.0)
+		_:
+			Wucht.glow(_body, c, 4.0, 2.2)
+
+
+func _aim_body() -> void:
+	var way := (plane.a * vel.x + Vector3.DOWN * vel.y).normalized()
+	if way.length_squared() < 0.5:
+		return
+	_body.global_basis = Basis.looking_at(way, Vector3.UP if absf(way.y) < 0.97 else plane.a)
+	var h := MasteryData.GETSUGA_BASE_HALF_HEIGHT * size_scale / PX
+	var fade := clampf((lifetime - _t) / 0.15, 0.0, 1.0)
+	for i in _blades.size():
+		var turn: float = [[0.3], [-0.5, 0.5], [0.0, -0.75, 0.75], [0.0, -0.75, 0.75]][clampi(tier, 0, 3)][i / 3]
+		var lean: float = [0.0, 0.42, -0.42][i % 3]          # drei Lagen: die Schneide hat Körper
+		_blades[i].basis = (Basis(Vector3.BACK, turn) * Basis(Vector3.RIGHT, lean)).scaled_local(Vector3.ONE * h * (1.12 if i < 3 else 0.95) * (1.0 if i % 3 == 0 else 0.93))
+		_blades[i].material_override.set_shader_parameter("fade", fade)
 
 
 ## Wie breit es zur Seite trifft (im 2D gab es keine Seite).
@@ -78,6 +126,7 @@ func _physics_process(delta: float) -> void:
 		_steer(delta)
 	var was := global_position
 	gp += vel * delta
+	_aim_body()
 	if style != "tide_wave" and _wall(was):
 		return
 	if tick_rate > 0.0:
@@ -128,6 +177,7 @@ func _wall(was: Vector3) -> bool:
 	var hit := Flat.space().intersect_ray(PhysicsRayQueryParameters3D.create(was, global_position, 1))
 	if hit.is_empty():
 		return false
+	_crash(hit.position)
 	global_position = hit.position
 	if returns:
 		returns = false
@@ -138,6 +188,20 @@ func _wall(was: Vector3) -> bool:
 		return false
 	_finish()
 	return true
+
+
+## Einschlag in einer Wand oder einem Möbel.
+func _crash(at: Vector3) -> void:
+	if player == null:
+		return
+	var way := Flat.dir(vel.normalized())
+	match style:
+		"getsuga":
+			Bruch.hit(at, MasteryData.GETSUGA_BASE_HALF_HEIGHT * size_scale / PX * 1.15 + 0.4, player.skills.wreck(1.9 * sqrt(size_scale) * (1.0 + 0.35 * tier)), way)
+		"shot", "ki":
+			Bruch.hit(at, 0.7, player.skills.wreck(0.45), way)
+		_:
+			Bruch.hit(at, 1.5, player.skills.wreck(0.9), way)
 
 
 func _rect() -> Rect2:
@@ -163,9 +227,9 @@ func _check_hits() -> void:
 		pass   # the scenery stands still: every third frame will do
 	elif style == "getsuga":
 		var h := (MasteryData.GETSUGA_BASE_HALF_HEIGHT + 15.0) * size_scale
-		MapObject.strike(player, _getsuga_touches, vel.x, true, Rect2(gp - Vector2(h, h), Vector2(h, h) * 2.0))
-	else:
-		MapObject.strike_rect(player, _rect(), vel.x, style in ["tide_wave", "air_ball"])
+		Bruch.hit(global_position, h / PX * 0.9, player.skills.wreck(0.45), Flat.dir(vel.normalized()))
+	elif style in ["tide_wave", "air_ball"]:
+		Bruch.hit(global_position, 2.6 if style == "tide_wave" else 1.0, player.skills.wreck(0.35), Flat.dir(vel.normalized()))
 	var box := _rect()
 	for e in player.foes():
 		if not e.has_method("hurtbox_rect"):
@@ -268,7 +332,7 @@ func _draw() -> void:
 	var fade := clampf((lifetime - _t) / 0.15, 0.0, 1.0)
 	match style:
 		"getsuga":
-			_draw_getsuga(fade)
+			pass   # steht im Raum, siehe _light_up
 		"air_ball":
 			Ink.disc(self, Vector2.ZERO, 26.0, Color(c, 0.25 * fade))
 			for i in 3:
@@ -321,75 +385,6 @@ func _draw() -> void:
 			Ink.line(self, Vector2(-d * 30.0, 0), Vector2.ZERO, Color(c, 0.4), 10.0)
 			Ink.disc(self, Vector2.ZERO, 11.0, Color(c, 0.5))
 			Ink.disc(self, Vector2.ZERO, 6.0, Color(1, 1, 1, 0.95))
-
-
-## Leerenschnitt look: a jagged rift in the air across the flight direction.
-## One rift (tier 0), two crossed ones (Kreuzschnitt, tier 1), a huge one with
-## echoes behind it (tier 2), a silent white one (tier 3). In Schwarzglut
-## the rift glows like embers.
-func _draw_getsuga(fade: float) -> void:
-	var cols: Array = MasteryData.getsuga_colors(tier, bankai)
-	var rim: Color = cols[0]
-	var inside: Color = cols[1]
-	if owner_color.a > 0.0:
-		rim = owner_color
-		inside = inside.lerp(owner_color, 0.25)
-	var h := MasteryData.GETSUGA_BASE_HALF_HEIGHT * size_scale
-	var w := 11.0 * size_scale
-	var ang := vel.angle() if vel != Vector2.ZERO else 0.0
-	var back := -Vector2.from_angle(ang)
-	if tier >= 2:
-		for i in 3:
-			_rift(back * (30.0 + i * 28.0) * size_scale, h * (0.86 - 0.14 * i), w * 0.6, ang, Color(rim, 0.22 * fade * (1.0 - 0.28 * i)))
-	for t: float in ([0.0] if tier != 1 else [-0.5, 0.5]):
-		var a := ang + t
-		_rift(Vector2.ZERO, h * 1.08, w * 2.3, a, Color(rim, 0.25 * fade))
-		_rift(Vector2.ZERO, h, w * 1.35, a, Color(rim, 0.95 * fade))
-		_rift(Vector2.ZERO, h * 0.88, w * 0.72, a, Color(inside, fade))
-	# Splinters of air falling behind
-	for i in 6:
-		var k := fmod(_t * 3.0 + i * 0.29, 1.0)
-		var at := (Vector2.from_angle(ang).orthogonal() * (i - 2.5) * h * 0.32) + back * k * 60.0 * size_scale
-		Ink.disc(self, at, (1.0 - k) * 3.5 * size_scale, Color(rim.lightened(0.3), (1.0 - k) * fade))
-
-
-static var _rift_shape := PackedVector2Array()
-
-
-## One rift: a thin spindle with ragged edges, `h` half its length, `w` half
-## its width, across direction `a`. The shape is built once and only stretched
-## and turned: a new one for each of them every frame made big fights stutter.
-func _rift(at: Vector2, h: float, w: float, a: float, col: Color) -> void:
-	if _rift_shape.is_empty():
-		_rift_shape = _build_rift()
-	var fwd := Vector2.from_angle(a)
-	draw_tris(_rift_shape, Transform2D(fwd * w, fwd.orthogonal() * h, at), col)
-
-
-## x = along the flight in half widths, y = across it in half lengths.
-static func _build_rift() -> PackedVector2Array:
-	const N := 10
-	var prev_l := Vector2(-1.6, -1.0)
-	var prev_r := prev_l
-	var pts := PackedVector2Array()
-	for i in range(1, N + 1):
-		var k := float(i) / N
-		var width := sin(k * PI)
-		var jag := (0.35 if i % 2 == 0 else -0.2) * width
-		# Bent a little against the flight, so it reads as moving
-		var mid := Vector2(-(1.0 - sin(k * PI)) * 1.6, lerpf(-1.0, 1.0, k))
-		if i == N:
-			width = 0.0
-			jag = 0.0
-		var l := mid - Vector2(width - jag, 0)
-		var rr := mid + Vector2(width + jag, 0)
-		if i > 1:
-			pts.append_array([prev_l, prev_r, rr])
-		if i < N:
-			pts.append_array([prev_l, rr, l])
-		prev_l = l
-		prev_r = rr
-	return pts
 
 
 ## Damage type of this projectile: blades cut, light is energy.

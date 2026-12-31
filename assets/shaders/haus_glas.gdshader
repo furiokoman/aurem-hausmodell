@@ -1,27 +1,31 @@
 shader_type spatial;
 // Wie haus.gdshader, aber durchscheinend (Glas, Vorhänge, Gitter).
 render_mode cull_disabled, depth_draw_opaque;
+#include "haus.gdshaderinc"
 
 uniform vec3 color : source_color = vec3(1.0);
 uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D korn : filter_linear_mipmap, repeat_enable;
 uniform bool use_tex = false;
+uniform int kl = 18;
 uniform mat3 uv_m = mat3(1.0);
 uniform float rough = 0.88;
 uniform float glow = 0.0;
-uniform float grain = 0.05;
 uniform float alpha = 1.0;
 
-varying vec3 wpos;
-varying vec3 wnor;
+varying vec3 rest;          // Ort und Normale, bevor etwas fiel
+varying vec3 rnor;
+varying flat vec4 dreh;
+varying flat vec4 zustand;  // Schaden, Zufall, Schnittfläche?, liegt am Boden?
 
 void vertex() {
-	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	wnor = MODEL_NORMAL_MATRIX * NORMAL;
-}
-
-float grid(vec3 p, vec3 w) {
-	return texture(korn, p.zy).r * w.x + texture(korn, p.xz).r * w.y + texture(korn, p.xy).r * w.z;
+	vec3 v = VERTEX; vec3 n = NORMAL; vec3 a; vec3 b; vec4 d; vec4 z;
+	bruch(CAMERA_POSITION_WORLD, v, n, UV2, a, b, d, z);
+	VERTEX = v;
+	NORMAL = n;
+	rest = a;
+	rnor = b;
+	dreh = d;
+	zustand = z;
 }
 
 void fragment() {
@@ -32,14 +36,28 @@ void fragment() {
 		c *= t.rgb;
 		a *= t.a;
 	}
-	vec3 w = pow(abs(normalize(wnor)), vec3(4.0));
-	w /= w.x + w.y + w.z;
-	float fine = grid(wpos * 0.42, w) - 0.5;
-	float wide = grid(wpos * 0.047, w) - 0.5;
-	c *= 1.0 + (fine * 1.3 + wide) * grain;
 	ALBEDO = c;
-	ROUGHNESS = clamp(rough + fine * 0.15, 0.05, 1.0);
-	SPECULAR = 0.3;
-	EMISSION = c * glow;
+	ROUGHNESS = rough;
+	SPECULAR = 0.6;
+	if (kl != 18) {
+		Stoff s = stoff(kl, c, rough, FRONT_FACING, rest, rnor, dreh, zustand);
+		ALBEDO = s.farbe;
+		ROUGHNESS = s.rau;
+		vec3 n = normalize((VIEW_MATRIX * vec4(s.normal, 0.0)).xyz);
+		NORMAL = FRONT_FACING ? n : -n;
+	} else {
+		float f = pow(1.0 - abs(dot(NORMAL, VIEW)), 4.0);
+		a = mix(a, 1.0, f * 0.7);
+		if (zustand.x > 0.05) {
+			// Sprünge im Glas
+			vec3 p = rest * 0.9 + zustand.y * 9.0;
+			vec2 u = abs(rnor.y) > 0.7 ? p.xz : (abs(rnor.x) > 0.7 ? p.zy : p.xy);
+			vec4 q = texture(stoff_farbe, vec3(u * 0.22, 15.0));
+			float riss = smoothstep(0.42, 0.3, q.g);
+			ALBEDO = mix(ALBEDO, vec3(0.95), riss);
+			a = mix(a, 0.95, riss * smoothstep(0.0, 0.3, zustand.x));
+		}
+	}
+	EMISSION = c * glow * step(zustand.x, 0.3);
 	ALPHA = a;
 }

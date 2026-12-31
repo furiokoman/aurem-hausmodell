@@ -56,9 +56,26 @@ func _ready() -> void:
 	add_to_group("enemy_projectiles")
 	_set_look()
 	_origin = gp
+	if Wucht.level() > 0:
+		Wucht.glow(self, _glow_color(), 5.0 + 2.0 * scale_k, 2.6)
 	_net_target = gp
 	if not net_puppet and net_id == 0:
 		net_id = Net.new_id()
+
+
+func _glow_color() -> Color:
+	match style:
+		"cero", "bomb":
+			return Color(0.95, 0.2, 0.35)
+		"fireball":
+			return Color(1.0, 0.5, 0.15)
+		"whirl", "wave", "water":
+			return Color(0.3, 0.8, 0.95)
+		"ki":
+			return Color(1.0, 0.8, 0.3)
+		"spirit":
+			return Color(0.6, 0.35, 0.95)
+	return Color(0.95, 0.5, 0.5)
 
 
 ## Wie breit es zur Seite trifft und wie das Blatt im Raum steht.
@@ -114,6 +131,7 @@ func _wall(was: Vector3) -> bool:
 		_blast()
 	else:
 		GameFeel.hit_spark(gp, -signf(vel.x), Color(0.8, 0.8, 0.9), 0.5)
+		Bruch.hit(global_position, 0.8, 0.35, vel.x * plane.a / 900.0)
 	if leaves_fire:
 		_leave_fire()
 	queue_free()
@@ -211,6 +229,7 @@ func _blast() -> void:
 	ring.radius = blast_radius
 	ring.color = Color(1.0, 0.55, 0.2)
 	get_parent().add_child(ring)
+	Bruch.hit(global_position, blast_radius / Flat.PX, 1.2)
 	Sfx.play("explosion", 1.1)
 	GameFeel.shake(4.0)
 	for pl in get_tree().get_nodes_in_group("targets"):

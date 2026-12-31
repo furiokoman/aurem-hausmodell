@@ -16,7 +16,6 @@ signal mode_started(mode_name: String)
 signal mode_ended
 
 const PlayerProjectile := preload("res://scripts/player/player_projectile.gd")
-const MapObject := preload("res://scripts/core/map_object.gd")
 const CloneBrain := preload("res://scripts/player/clone_brain.gd")
 ## Loaded at runtime: player.tscn preloads this script (no cycle).
 const PLAYER_SCENE := "res://scenes/player.tscn"
@@ -241,7 +240,9 @@ func _beam_hits(origin: Vector2, f: float, angle: float, length: float, height: 
 		var rel := r.get_center() - origin
 		var half := (absf(d.y) * r.size.x + absf(d.x) * r.size.y) * 0.5
 		return rel.dot(d) >= 0.0 and rel.dot(d) <= length and absf(rel.cross(d)) <= height * 0.5 + half
-	MapObject.strike(player, lit, d.x, height > 60.0)
+	var tip := Flat.at(origin + d * length)
+	Bruch.hit(tip, height / PX_M * 0.7 + 0.9, wreck(0.55 if hit_tag == "lance_tick" else 2.2), Flat.dir(d) * 0.8)
+	Bruch.line(Flat.at(origin + d * minf(120.0, length)), tip, height / PX_M * 0.5, wreck(0.25))
 	Flat.eye = old
 	if hits > 0:
 		on_lance_hit(minf(hits, 3) * 0.6)
@@ -309,7 +310,7 @@ func explode(center: Vector2, radius: float, dmg: float, color: Color, push := 4
 	hit_tag = was_tag
 	var blast := func(hit: Rect2) -> bool:
 		return hit.get_center().distance_to(center) <= r + 20.0 or hit.has_point(center)
-	MapObject.strike(player, blast, player.facing, not soft)
+	Bruch.hit(Flat.at(center), r / PX_M * (0.8 if soft else 1.0), wreck(0.35 if soft else 1.7))
 	if not soft:
 		for life in get_tree().get_nodes_in_group("small_life"):
 			life.blast(center, r)
@@ -318,6 +319,7 @@ func explode(center: Vector2, radius: float, dmg: float, color: Color, push := 4
 	ring.gp = center
 	ring.radius = r
 	ring.color = color
+	ring.small = soft or player.is_clone
 	GameFeel.fx_root.add_child(ring)
 	GameFeel.shake(1.5 if soft else 5.0)
 	_send_fx({"k": "ring", "x": roundf(center.x), "y": roundf(center.y), "r": roundf(r), "c": color.to_html(false)})
@@ -325,6 +327,13 @@ func explode(center: Vector2, radius: float, dmg: float, color: Color, push := 4
 		GameFeel.quiet -= 1
 	Flat.leave(old)
 
+
+## Wie sehr es am Haus rüttelt: mit der Stufe und jeder Verwandlung mehr.
+func wreck(power: float) -> float:
+	return power * (1.0 + GameState.level * 0.015 + (0.6 if mode != "" else 0.0) + 0.3 * maxi(0, ssj_stage - 1)) * (0.4 if player.is_clone else 1.0)
+
+
+const PX_M := Flat.PX
 
 func explode_later(delay: float, center: Vector2, radius: float, dmg: float, color: Color, used: Array = []) -> void:
 	var at := Flat.at(center)

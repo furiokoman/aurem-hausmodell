@@ -112,6 +112,16 @@ func press(id: String) -> void:
 			player.undying = not player.undying
 			_note = "Die Wacht kann nicht fallen." if player.undying else "Die Wacht ist wieder sterblich."
 			return
+		"wreck":
+			Bruch.me.free = not Bruch.me.free
+			_note = "Abriss: Auch Decken, Böden und Stiegen brechen durch." if Bruch.me.free else "Decken, Böden und Stiegen halten wieder stand."
+			return
+		"down":
+			_menu.house_pressed.emit("down")
+			return
+		"heal":
+			_menu.house_pressed.emit("heal")
+			return
 		"stage_go":
 			keep_backup()
 			GameState.prologue = PrologueData.SCENES.size()
@@ -156,7 +166,7 @@ func draw(canvas: Control, vp: Vector2) -> void:
 	var list := ids()
 	var rows := 7
 	var top := head + 14.0
-	var foot := 88.0 if tight else 122.0
+	var foot := 122.0 if tight else 172.0
 	var h := (vp.y - top - foot) / rows
 	var w := minf((vp.x - 36.0) * 0.5, 620.0)
 	var x0 := vp.x * 0.5 - w - 6.0
@@ -181,6 +191,12 @@ func draw(canvas: Control, vp: Vector2) -> void:
 	if has_backup():
 		_menu._button("te_undo", Rect2(x0 + u * 6.0, y2, u * 3.0 - 6.0, bh), "Stand vor dem Testen zurück", Color(1.0, 0.5, 0.4))
 	_menu._button("te_back", Rect2(x0 + u * 9.0, y2, u * 3.0, bh), "Fertig" + ("" if GameInput.touch_ui() or Gamepad.active else "  (Esc)"), Color(0.4, 1.0, 0.6))
+	var y3 := y2 + bh + 6.0
+	var orange := Color(1.0, 0.65, 0.35)
+	var free: bool = Bruch.me != null and Bruch.me.free
+	_menu._button("te_wreck", Rect2(x0, y3, u * 4.0 - 6.0, bh), "Abriss: auch Böden brechen" if free else "Abriss: Böden halten", orange if free else Color(0.7, 0.7, 0.8))
+	_menu._button("te_down", Rect2(x0 + u * 4.0, y3, u * 4.0 - 6.0, bh), "Ganzes Haus einreißen", Color(1.0, 0.45, 0.35))
+	_menu._button("te_heal", Rect2(x0 + u * 8.0, y3, u * 4.0, bh), "Haus wieder aufbauen", Color(0.5, 1.0, 0.6))
 
 
 func _stepper(canvas: Control, r: Rect2, id: String, text: String, c: Color, big: int) -> void:

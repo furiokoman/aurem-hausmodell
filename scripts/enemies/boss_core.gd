@@ -369,6 +369,7 @@ func _ring(radius: float, color: Color) -> void:
 	ring.radius = radius
 	ring.color = color
 	get_parent().add_child(ring)
+	Bruch.hit(global_position + Vector3.UP, minf(radius / PX, 7.0), 1.1)
 
 
 func _physics_process(delta: float) -> void:

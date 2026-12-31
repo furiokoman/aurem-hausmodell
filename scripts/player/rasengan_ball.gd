@@ -12,7 +12,6 @@ extends Blatt
 ## Elements (SkillData.RAS_ELEMENTS) change color, damage
 ## type and add effects. player == null: drawn only (partner's screen).
 
-const MapObject := preload("res://scripts/core/map_object.gd")
 
 var player                  # owner (deal_damage, skills.explode); null = visual only
 var dir := Vector2.RIGHT
@@ -48,11 +47,24 @@ var _next_element := 0      # whose damage type the next tick uses
 var _grind := 0.0           # > 0 while grinding a target (draw)
 var _off := Vector2.ZERO    # flung off by an enemy: flies away, hits nothing
 var _color := MasteryData.RAS_COLOR
+var _whirl: MeshInstance3D
+var _shell: MeshInstance3D
+var _lamp: OmniLight3D
+var _zap := 0.0
 
 
 func _ready() -> void:
 	z_index = 30
 	_color = SkillData.ras_color(elements)
+	var r := radius / PX
+	_whirl = Wucht.piece(self, "ball", Wucht.energy(Wucht.WHIRL, _color, _color.lerp(Color.WHITE, 0.8), 3.6))
+	_whirl.scale = Vector3.ONE * r * 1.12
+	_shell = Wucht.piece(self, "ball", Wucht.energy(Wucht.SHOCK, _color, Color.WHITE, 3.5))
+	_shell.scale = Vector3.ONE * r * 1.35
+	_lamp = Wucht.glow(self, _color, 6.0 + r * 5.0, 6.0, true)
+	Wucht.spray(self, "sog", _color.lerp(Color.WHITE, 0.4), 40, clampf(r * 1.3, 0.6, 2.6), false)
+	if has_element("fire"):
+		Wucht.spray(self, "glut", Color(1.0, 0.5, 0.15), 40, clampf(r * 1.4, 0.6, 2.6), false)
 
 
 func has_element(e: String) -> bool:
@@ -76,6 +88,14 @@ func _physics_process(delta: float) -> void:
 	see()
 	_t += delta
 	_grind = maxf(0.0, _grind - delta)
+	_whirl.rotation = Vector3(_t * 4.0, _t * 22.0, 0.0)
+	_shell.scale = Vector3.ONE * radius / PX * (1.3 + 0.12 * sin(_t * 30.0))
+	_lamp.light_energy = (6.0 + (5.0 if _grind > 0.0 else 0.0)) * Wucht._hdr() * (0.85 + 0.15 * sin(_t * 50.0))
+	_zap -= delta
+	if _zap <= 0.0 and (has_element("lightning") or _grind > 0.0):
+		_zap = 0.07
+		var out := Vector3(randf() - 0.5, randf() - 0.4, randf() - 0.5).normalized()
+		Wucht.bolt(global_position, global_position + out * (radius / PX + randf_range(0.4, 1.8)), _color, 0.025, 0.1)
 	if _off != Vector2.ZERO:
 		gp += _off * delta
 		queue_redraw()
@@ -94,7 +114,8 @@ func _physics_process(delta: float) -> void:
 	if dir.y > 0.0 and _touch_ground():
 		return
 	_push(factor)
-	MapObject.strike(player, _touches_ball, dir.x, true)
+	if player and Engine.get_physics_frames() % 5 == 0:
+		Bruch.hit(global_position + Flat.dir(dir) * radius / PX, radius / PX * 1.3 + 0.35, player.skills.wreck(0.4 * sqrt(power)), Flat.dir(dir))
 	if pull and player:
 		_pull_ahead()
 	if player:

@@ -92,7 +92,7 @@ func _rows() -> Array:
 					"Niedriger = schneller auf schwachen PCs" if full else "Größe des Fensters", heights, names])
 				rows.append(["vsync", "VSync", "Verhindert Risse im Bild"] + on_off)
 			rows.append(["mouse_speed", "Blick-Tempo", "Wie schnell Maus oder Finger die Kamera drehen", [0.5, 0.75, 1.0, 1.35, 1.8, 2.4], ["Sehr langsam", "Langsam", "Normal", "Flott", "Schnell", "Sehr schnell"]])
-			rows.append(["quality", "Grafik", "Weniger = flüssiger und schont den Akku", [0, 1, 2], ["Sparsam", "Ausgewogen", "Schön"]])
+			rows.append(["quality", "Grafik", "Weniger = flüssiger und schont den Akku", [0, 1, 2] if GameInput.touch_device() else [0, 1, 2, 3], ["Sparsam", "Ausgewogen", "Schön", "Ultra"]])
 		"sound":
 			rows.append(["volume_master", "Gesamt", "Lautstärke von allem", PERCENT, []])
 			rows.append(["volume_music", "Musik", "", PERCENT, []])
@@ -158,6 +158,8 @@ func _step(key: String, by: int, wrap := false) -> void:
 func _set_to(row: Array, i: int) -> void:
 	if i == _index(row):
 		return
+	if row[0] == "quality":
+		Settings.quality_auto = false
 	Settings.change(row[0], row[3][i])
 	Sfx.play("orb", 1.4)
 	if row[0] == "vibration" and Settings.vibration:

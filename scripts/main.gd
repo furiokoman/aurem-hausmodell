@@ -49,6 +49,12 @@ func _ready() -> void:
 	haus = Haus.keep
 	if haus == null:
 		await _build_house()
+	elif Bruch.me.hurt():
+		# Jede Stage beginnt mit einem heilen Haus: Orte, Wege und Truhen stimmen wieder.
+		player.set_physics_process(false)
+		Bruch.heal(true)
+		for i in 2:
+			await get_tree().physics_frame
 	Flat.enter(player.plane)
 	haus.player = player
 	GameFeel.fx_root = fx
@@ -154,6 +160,7 @@ func _ready() -> void:
 	menu.save_replaced.connect(_on_save_replaced)
 	menu.main = self
 	menu.test_changed.connect(_on_test_changed)
+	menu.house_pressed.connect(_on_house_pressed)
 	menu.test_undone.connect(func() -> void: _restart(false, GameState.stage))
 	Gamepad.ui = self
 	menu.pause_requested.connect(func() -> void: _set_paused(true))
@@ -995,6 +1002,31 @@ func _mouse() -> void:
 	var want := Input.MOUSE_MODE_VISIBLE if free else Input.MOUSE_MODE_CAPTURED
 	if Input.mouse_mode != want:
 		Input.mouse_mode = want
+
+
+## Haus wieder aufbauen oder ganz einreißen (Pause, Testmenü).
+func _on_house_pressed(what: String) -> void:
+	_set_paused(false)
+	menu.close()
+	if what == "heal":
+		Bruch.heal()
+		await get_tree().create_timer(1.6, false).timeout
+		_free_player()
+	else:
+		Bruch.demolish()
+
+
+## Nach dem Wiederaufbau kann die Wacht in einer Wand stecken.
+func _free_player() -> void:
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	if not player.is_alive() or Platz.is_free(player.global_position + Vector3.UP * 0.1, 0.3):
+		return
+	for back in range(director.trail.size() - 1, -1, -1):
+		var at: Vector3 = director.trail[back]
+		if Platz.is_free(at + Vector3.UP * 0.1, 0.35):
+			director.put_player(at, at - player.global_basis.z)
+			return
 
 
 ## Testmenü: Etwas wurde verstellt.

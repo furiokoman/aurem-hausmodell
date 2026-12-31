@@ -109,6 +109,8 @@ func _enter_tree() -> void:
 		_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		_mat.albedo_texture = Ink.picture()
 		_mat.disable_fog = true
+		if Haus.keep and Haus.keep.rich:
+			_mat.albedo_color = Color(1.9, 1.9, 1.9)
 	RenderingServer.frame_pre_draw.connect(_paint)
 
 

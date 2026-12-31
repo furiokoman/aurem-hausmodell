@@ -38,8 +38,8 @@ func build(hip: float, torso_len: float, shoulder: float, upper: float, fore: fl
 	pose.blade = Vector3(0, 0, -1)
 
 
-func mat(color: Color, glow := 0.0, line := 0.014) -> ShaderMaterial:
-	var m := Kit.toon(color, glow, line)
+func mat(color: Color, glow := 0.0, line := 0.014, art := 0) -> ShaderMaterial:
+	var m := Kit.toon(color, glow, line, 0.25, art)
 	mats.append(m)
 	return m
 

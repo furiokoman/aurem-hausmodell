@@ -22,6 +22,7 @@ signal start_pressed
 signal resume_pressed
 signal restart_pressed
 signal pause_requested
+signal house_pressed(what: String)
 signal tree_requested
 signal wipe_pressed
 signal slot_chosen(slot: int)
@@ -502,6 +503,8 @@ func _press(id: String) -> void:
 			quick_restart_pressed.emit()
 		"confirm_no":
 			resume_pressed.emit()
+		"house":
+			house_pressed.emit("heal")
 		"options":
 			open_options()
 		"rebind":
@@ -776,6 +779,8 @@ func _draw_pause_list(vp: Vector2, area: Rect2, daily: bool) -> void:
 		["options", "Optionen", Color(0.85, 0.85, 1.0)],
 		["sound", "Ton: aus" if Sfx.muted else "Ton: an", Color(0.6, 0.8, 1.0)],
 		["restart", "Überspringen" if prologue else VillageData.GATE_TEXT if StageData.village else "Zur Story" if daily else "Neuer Run", Color(1.0, 0.45, 0.4)]])
+	if Bruch.me and Bruch.me.hurt():
+		list.insert(3, ["house", "Haus reparieren", Color(0.6, 1.0, 0.75)])
 	if prologue:   # both belong to the story after it
 		list = list.filter(func(b: Array) -> bool: return not b[0] in ["map", "challenges", "chronicle"])
 	if StageData.village:

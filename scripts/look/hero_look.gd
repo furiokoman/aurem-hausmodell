@@ -34,12 +34,12 @@ func _ready() -> void:
 	build(0.92, 0.53, 0.22, 0.28, 0.27, 0.43, 0.095)
 	var coat := mat(coat_color)
 	var dark := mat(coat_color.darkened(0.45))
-	var trim := mat(trim_color, 0.1, 0.008)
-	var skin := mat(skin_color, 0.0, 0.01)
-	var hair := mat(hair_color, 0.0, 0.012)
-	var boots := mat(Color(0.22, 0.14, 0.12))
-	var glove := mat(skin_color, 0.0, 0.01)
-	var scarf := mat(scarf_color, 0.12, 0.01)
+	var trim := mat(trim_color, 0.05, 0.008, 3)
+	var skin := mat(skin_color, 0.0, 0.01, 1)
+	var hair := mat(hair_color, 0.0, 0.012, 2)
+	var boots := mat(Color(0.22, 0.14, 0.12), 0.0, 0.014, 4)
+	var glove := mat(skin_color, 0.0, 0.01, 1)
+	var scarf := mat(scarf_color, 0.04, 0.01)
 
 	# Rumpf mit breiten Schultern, Kragen, Gürtel
 	Kit.part(j.torso, Kit.loft([
@@ -64,8 +64,8 @@ func _ready() -> void:
 		[Vector3(0, 0.035, -0.03), 0.045, 0.05], [Vector3(0, 0.075, -0.015), 0.095, 0.105],
 		[Vector3(0, 0.15, 0), 0.128, 0.13], [Vector3(0, 0.23, 0), 0.125, 0.128],
 		[Vector3(0, 0.29, 0), 0.08, 0.085], [Vector3(0, 0.31, 0), 0.02, 0.02]], 16), skin)
-	var eye := mat(Color(0.05, 0.05, 0.1), 0.0, 0.0)
-	var shine := mat(Color(1, 1, 1), 0.7, 0.0)
+	var eye := mat(Color(0.05, 0.05, 0.1), 0.0, 0.0, 5)
+	var shine := mat(Color(1, 1, 1), 0.7, 0.0, 5)
 	for s: float in [-1.0, 1.0]:
 		Kit.part(h, Kit.ball(0.022, 1.7), eye, Vector3(s * 0.050, 0.155, -0.118), Vector3(0, -s * 16, 0), Vector3(0.9, 1, 0.45))
 		Kit.part(h, Kit.ball(0.007), shine, Vector3(s * 0.050 + 0.008, 0.17, -0.130))
@@ -100,7 +100,7 @@ func _ready() -> void:
 	var sword := Kit.joint(hand_r)
 	_sword = sword
 	sword.rotation_degrees.x = -90.0
-	var steel := mat(blade_color, 0.35, 0.01)
+	var steel := mat(blade_color, 0.12, 0.01, 3)
 	Kit.part(sword, Kit.loft([[Vector3(0, -0.16, 0), 0.026, 0.026], [Vector3(0, -0.13, 0), 0.018, 0.018], [Vector3(0, 0.08, 0), 0.018, 0.018]], 8), boots)
 	Kit.part(sword, Kit.loft([[Vector3(0, 0.08, 0), 0.03, 0.10], [Vector3(0, 0.115, 0), 0.026, 0.12]], 10), trim)
 	Kit.part(sword, Kit.loft([
@@ -130,14 +130,14 @@ func _ready() -> void:
 	Kit.part(j.torso, Kit.loft([
 		[Vector3(0, 0.445, 0), 0.11, 0.095], [Vector3(0, 0.485, -0.01), 0.135, 0.125],
 		[Vector3(0, 0.535, -0.01), 0.125, 0.115], [Vector3(0, 0.565, 0), 0.085, 0.08]], 14), scarf)
-	var flat := mat(scarf_color, 0.12, 0.0)
+	var flat := mat(scarf_color, 0.04, 0.0)
 	_m.flat = flat
 	for q: Array in [[0.06, 9, 0.17], [-0.05, 7, 0.14]]:
 		var r := Ribbon.new()
 		r.setup(Kit.joint(j.torso, Vector3(q[0], 0.50, 0.11)), flat, q[1], 0.12, q[2])
 		add_child(r)
 	var tail := Ribbon.new()
-	tail.setup(Kit.joint(h, Vector3(0, 0.20, 0.15)), mat(hair_color, 0.0, 0.0), 5, 0.085, 0.085)
+	tail.setup(Kit.joint(h, Vector3(0, 0.20, 0.15)), mat(hair_color, 0.0, 0.0, 2), 5, 0.085, 0.085)
 	tail.sway = 0.4
 	add_child(tail)
 

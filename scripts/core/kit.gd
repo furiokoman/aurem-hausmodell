@@ -8,12 +8,13 @@ const OUTLINE := preload("res://assets/shaders/outline.gdshader")
 static var _outlines := {}
 
 
-static func toon(color: Color, glow := 0.0, line := 0.014, rim := 0.25) -> ShaderMaterial:
+static func toon(color: Color, glow := 0.0, line := 0.014, rim := 0.25, art := 0) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = TOON
 	m.set_shader_parameter("color", color)
 	m.set_shader_parameter("glow", glow)
 	m.set_shader_parameter("rim_strength", rim)
+	m.set_shader_parameter("art", art)
 	if line > 0.0:
 		m.next_pass = outline(line)
 	return m
@@ -37,6 +38,8 @@ static func light(color: Color, add := true) -> StandardMaterial3D:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	if add:
+		if Haus.keep and Haus.keep.rich:      # heller als weiß: glüht im Bild
+			m.albedo_color = Color(color.r * 2.4, color.g * 2.4, color.b * 2.4, color.a)
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	return m
 

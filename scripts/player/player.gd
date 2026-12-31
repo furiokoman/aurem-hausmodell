@@ -30,6 +30,9 @@ func _ready() -> void:
 	aura_sheet.p = self
 	aura_sheet.follow = self
 	add_child(aura_sheet)
+	var kraft := Kraft.new()
+	kraft.p = self
+	add_child(kraft)
 	charge_sheet = preload("res://scripts/player/lade_blatt.gd").new()
 	charge_sheet.p = self
 	charge_sheet.follow = self

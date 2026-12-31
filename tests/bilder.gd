@@ -57,8 +57,21 @@ func _scene(a: String, file: String) -> void:
 		"skill":
 			p.undying = true
 			p.energy = 999.0
-			await tap(w[1], int(w[2]) if w.size() > 2 else 4)
-			await frames(int(w[3]) if w.size() > 3 else 10)
+			# Teilchen und TIME laufen nur in gezeichneten Bildern weiter
+			var hold := int(w[2]) if w.size() > 2 else 4
+			var after := int(w[3]) if w.size() > 3 else 10
+			Input.action_press(w[1])
+			await frames(maxi(1, hold - 12))
+			RenderingServer.render_loop_enabled = true
+			await frames(mini(hold - 1, 12))
+			if after >= 0:       # negativ: Bild noch beim Aufladen
+				Input.action_release(w[1])
+				await frames(after)
+			await shot(file)
+			Input.action_release(w[1])
+			await frames(2)
+			RenderingServer.render_loop_enabled = false
+			return
 		"form":
 			for id: String in WeaveData.EVO_OF.values():
 				GameState.prof[id] = MasteryData.prof_xp_total(100)
@@ -107,6 +120,51 @@ func _scene(a: String, file: String) -> void:
 			c.look_at(main.director.boss_place)
 			c.make_current()
 			main.hud.visible = false
+		"hieb":    # hieb:Umkreis:Wucht:Bilder  Schaden vor der Wacht
+			var from: Vector3 = p.center3()
+			var way: Vector3 = -main.camera.cam.global_basis.z
+			var h := Flat.space().intersect_ray(PhysicsRayQueryParameters3D.create(from, from + way * 60.0, 1))
+			var t0 := Time.get_ticks_usec()
+			Bruch.hit(h.position if h else from + way * 5.0, float(w[1]), float(w[2]))
+			print("[Hieb] ", (Time.get_ticks_usec() - t0) / 1000.0, " ms, kaputt: ", Bruch.me.broken)
+			await frames(int(w[3]) if w.size() > 3 else 60)
+			print("[danach] kaputt: ", Bruch.me.broken)
+		"schlag":  # schlag:x:y:z:Umkreis:Wucht:Bilder  (Haus-Meter, Umkreis in Spielmetern)
+			Bruch.me.free = true
+			var t1 := Time.get_ticks_usec()
+			Bruch.hit(Haus.p(float(w[1]), float(w[2]), float(w[3])), float(w[4]), float(w[5]))
+			print("[Schlag] ", (Time.get_ticks_usec() - t1) / 1000.0, " ms, kaputt: ", Bruch.me.broken)
+			var worst := 0.0
+			for i in int(w[6]):
+				var t2 := Time.get_ticks_usec()
+				await frames(1)
+				worst = maxf(worst, (Time.get_ticks_usec() - t2) / 1000.0)
+			print("[danach] kaputt: ", Bruch.me.broken, "  längstes Bild ", worst, " ms")
+		"abriss":
+			Bruch.demolish()
+			await frames(int(w[1]))
+		"stufe":
+			Settings.quality = int(w[1])
+			Haus.keep.apply_quality()
+			return
+		"heil":
+			Bruch.heal()
+			await frames(int(w[1]) if w.size() > 1 else 100)
+		"ort":     # ort:x:y:Geschoss:Blickrichtung (Grad)
+			var at := Platz.spot([float(w[1]), float(w[2])], w[3])
+			main.director.put_player(at, at + Vector3.FORWARD.rotated(Vector3.UP, deg_to_rad(float(w[4]))))
+			main.hud.visible = false
+			await frames(15)
+		"kamera":  # kamera:x:y:z:x:y:z  Ort und Ziel in Haus-Metern
+			var c := Camera3D.new()
+			c.fov = 60.0
+			c.far = 900.0
+			add_child(c)
+			c.global_position = Haus.p(float(w[1]), float(w[2]), float(w[3]))
+			c.look_at(Haus.p(float(w[4]), float(w[5]), float(w[6])))
+			c.make_current()
+			main.hud.visible = false
+			await frames(5)
 		"dreh":
 			main.camera.yaw += deg_to_rad(float(w[1]))
 			if w.size() > 2:

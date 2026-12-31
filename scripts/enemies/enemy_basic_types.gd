@@ -421,6 +421,7 @@ func _wisp_burst() -> void:
 	ring.color = _palette().accent
 	get_parent().add_child(ring)
 	Sfx.play("explosion", 1.4)
+	Bruch.hit(global_position + Vector3.UP * 0.3, 1.8, 0.9)
 	for pl in get_tree().get_nodes_in_group("targets"):
 		if pl.gp.distance_to(gp) < float(data.blast_radius) + 30.0 and pl.has_method("take_hit"):
 			pl.take_hit(damage(), Vector2(signf(pl.gp.x - gp.x) * 260.0, -260.0))

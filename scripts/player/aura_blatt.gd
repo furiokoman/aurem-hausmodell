@@ -37,10 +37,6 @@ func _draw() -> void:
 	if ssj > 0 or powering:
 		_draw_sun_aura(ssj, ssj_lvl, powering)
 	elif aura.a > 0.0:
-		var strength := 0.25 if mode != "" else clampf(GameState.path_level(path) * 0.01, 0.0, 0.18)
-		for i in 3:
-			var r: float = 46.0 + i * 12.0 + sin(p._anim * 9.0 + i * 1.7) * 5.0
-			Ink.disc(self, Vector2(0, -44), r, Color(aura, 0.7 * strength / (i + 1)))
 		if mode != "":
 			for i in 7:
 				var h: float = fmod(p._anim * 70.0 + i * 31.0, 110.0)
@@ -178,7 +174,7 @@ func _draw_tide_swirl(stage: int) -> void:
 ## Sonnenform aura: a quiet disc of light that grows with the stage and
 ## the mastery; while transforming a sunbeam falls on the player.
 func _draw_sun_aura(stage: int, lvl: int, powering: bool) -> void:
-	var gold := Color(1.0, 0.82, 0.35) if stage < 4 else Color(0.85, 0.85, 1.0)
+	# (Die Flammen darum macht fx/kraft.gd.)
 	var aura := MasteryData.ssj_aura_scale(lvl) * float(MasteryData.SSJ_STAGES[maxi(stage, 1) - 1].aura)
 	if powering:
 		aura *= 1.15 + (0.0 if Settings.reduce_flashes else 0.1 * sin(p._anim * 30.0))
@@ -186,10 +182,6 @@ func _draw_sun_aura(stage: int, lvl: int, powering: bool) -> void:
 		var w := 26.0 * aura
 		for k: float in [1.0, 0.45]:
 			Ink.poly(self, PackedVector2Array([Vector2(-w * 2.0 * k, -420), Vector2(w * 2.0 * k, -420), Vector2(w * k, 4), Vector2(-w * k, 4)]), Color(1.0, 0.93, 0.65, 0.17))
-	# Bigger aura = thinner, so the fight stays readable.
-	var strength := 0.2 / sqrt(aura)
-	for i in 3:
-		Ink.disc(self, Vector2(0, -44), (40.0 + i * 13.0 + sin(p._anim * 3.0) * 2.0) * aura, Color(gold, strength / (i + 1)))
 
 
 ## Sonnenform sign: rings of light behind the back, one more per stage.
@@ -249,28 +241,6 @@ func _draw_charge(f: float) -> void:
 		for i in 6:
 			var p0 := pos + dirv * (r + 30.0 + i * 46.0)
 			Ink.line(self, p0, p0 + dirv * 22.0, Color(1.0, 0.88, 0.5, 0.5 - i * 0.07), 3.0)
-	# Super / Zenitlanze: own colors and a bigger halo.
-	var tier: int = p.skills.kame_tier()
-	var cols: Array = MasteryData.kame_colors(tier)
-	var col: Color = cols[0]
-	var flick := 1.0 + 0.08 * sin(p._anim * 40.0)
-	Ink.disc(self, pos, r * (1.5 + 0.3 * tier) * flick, Color(col, 0.18))
-	# Rays turning around the disc, more of them per tier
-	var n := 8 + 4 * tier
-	for i in n:
-		var d := Vector2.from_angle(p._anim * 1.5 + i * TAU / n)
-		var ln := r * (1.45 if i % 2 == 0 else 1.25) * flick
-		Ink.poly(self, PackedVector2Array([pos + d * r * 0.8 + d.orthogonal() * r * 0.16, pos + d * ln, pos + d * r * 0.8 - d.orthogonal() * r * 0.16]), Color(col, 0.85))
-	Ink.disc(self, pos, r * 0.95, Color(col, 0.85))
-	Ink.disc(self, pos, r * 0.6, Color(cols[1], 0.95))
-	# The tip of the lance already shows
-	var tip := pos + dirv * r * (1.9 + 0.2 * tier)
-	Ink.poly(self, PackedVector2Array([pos + dirv.orthogonal() * r * 0.3, tip, pos - dirv.orthogonal() * r * 0.3]), Color(cols[1], 0.9))
-	# Light being pulled in
-	for i in 4:
-		var a: float = p._anim * 2.0 + i * TAU / 4.0
-		var d := r * 2.4 - fmod(p._anim * 120.0 + i * 13.0, r * 1.2 + 6.0)
-		Ink.line(self, pos + Vector2.from_angle(a) * d, pos + Vector2.from_angle(a) * (d - 8.0), Color(col.lightened(0.4), 0.8), 2.0)
 
 
 ## Leerenschnitt / Mahlstrom being charged: the rift or the whirl opens in front

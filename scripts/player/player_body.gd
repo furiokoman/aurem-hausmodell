@@ -17,7 +17,6 @@ enum State { NORMAL, DASH, ATTACK, HURT, DEAD }
 
 const Afterimage := preload("res://scripts/fx/afterimage.gd")
 const SkillRunner := preload("res://scripts/player/skills.gd")
-const MapObject := preload("res://scripts/core/map_object.gd")
 const Block := preload("res://scripts/player/block.gd")
 const ENEMY_LAYER := 1 << 2  # physics layer 3 "enemies"
 

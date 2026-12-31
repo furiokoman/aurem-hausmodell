@@ -48,6 +48,7 @@ func _ready() -> void:
 		sha = String(info.SHA)
 		build = int(info.BUILD)
 		version = String(info.get_script_constant_map().get("VERSION", ""))
+		print("Aurem im Hausmodell, Build %d" % build)   # darauf wartet der Windows-Test
 	var pc := SelfUpdate.wanted()
 	if sha == "" or not (OS.has_feature("web") or OS.has_feature("android") or pc):
 		set_process(false)

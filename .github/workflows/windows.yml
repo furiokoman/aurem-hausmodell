@@ -59,6 +59,7 @@ jobs:
           ! grep -E "SCRIPT ERROR|Parse Error" laden.txt
           spiel wege
           spiel steigen
+          spiel schaden
           spiel prolog
           spiel lauf 1 5 60
           TOUCH=1 spiel touch

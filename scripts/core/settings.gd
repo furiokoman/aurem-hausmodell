@@ -16,7 +16,7 @@ const GamepadScript := preload("res://scripts/core/gamepad.gd")
 const SAVE_PATH := "user://settings.cfg"
 
 const SAVED := {
-	"video": ["fullscreen", "window_height", "render_height", "vsync", "quality"],
+	"video": ["fullscreen", "window_height", "render_height", "vsync", "quality", "quality_auto"],
 	"audio": ["volume_master", "volume_music", "volume_sfx", "muted"],
 	"touch": ["touch_opacity", "touch_size", "touch_mirror"],
 	"access": ["color_filter", "ui_scale", "shake", "reduce_flashes", "dim_background", "mouse_speed",
@@ -38,8 +38,10 @@ var fullscreen := false
 var window_height := 720
 var render_height := 0         # fullscreen: 0 = the screen's own resolution
 var vsync := true
-## 0 sparsam, 1 ausgewogen, 2 schön (Haus.apply_quality). Am Handy beginnt es bei 1.
+## 0 sparsam, 1 ausgewogen, 2 schön, 3 Ultra (Haus.apply_quality). Am Handy beginnt es bei 1.
 var quality := 2
+## Noch nicht selbst gewählt: Das Spiel darf herunterschalten, wenn es ruckelt.
+var quality_auto := true
 # --- Audio, 0..1 ---
 var volume_master := 1.0
 var volume_music := 1.0
@@ -72,6 +74,8 @@ func _enter_tree() -> void:
 	fullscreen = has_window() and OS.has_feature("template")
 	if OS.has_feature("mobile"):
 		quality = 1
+	elif RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
+		quality = 1
 	for section: String in SAVED:
 		for key: String in SAVED[section]:
 			_defaults[key] = get(key)
@@ -79,6 +83,15 @@ func _enter_tree() -> void:
 		if AudioServer.get_bus_index(bus) < 0:
 			AudioServer.add_bus()
 			AudioServer.set_bus_name(AudioServer.bus_count - 1, bus)
+	# Etwas Raum um jeden Knall: Er hallt durchs Haus.
+	var hall := AudioEffectReverb.new()
+	hall.room_size = 0.55
+	hall.damping = 0.6
+	hall.wet = 0.16
+	hall.dry = 0.95
+	var sfx := AudioServer.get_bus_index("SFX")
+	if AudioServer.get_bus_effect_count(sfx) == 0:
+		AudioServer.add_bus_effect(sfx, hall)
 	_load()
 
 

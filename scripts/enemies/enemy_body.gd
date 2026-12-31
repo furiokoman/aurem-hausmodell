@@ -660,6 +660,7 @@ func _explode_later() -> void:
 	ring.radius = 120.0
 	ring.color = Color(1.0, 0.5, 0.2)
 	parent.add_child(ring)
+	Bruch.hit(pos3, 2.6, 1.4)
 	Sfx.play("explosion", 0.9)
 	GameFeel.shake(6.0)
 	var tree := get_tree() if is_inside_tree() else (parent.get_tree() if is_instance_valid(parent) else null)

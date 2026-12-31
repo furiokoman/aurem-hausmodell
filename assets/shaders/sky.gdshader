@@ -1,6 +1,8 @@
 shader_type sky;
 // Himmel über dem Haus: Tag, Abendrot, Nacht. Der Riss ist immer zu sehen.
 
+// Nicht TIME: sonst rechnet Godot die Spiegelungen in jedem Bild neu.
+global uniform float haus_zeit;
 uniform vec3 sun = vec3(0.3, 0.6, 0.5);   // Richtung zur Sonne
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -28,8 +30,12 @@ void sky() {
 	vec3 m = normalize(-sun + vec3(0.2, 0.35, 0.0));
 	float md = distance(d, m);
 	c += vec3(0.95, 0.92, 0.85) * (1.0 - smoothstep(0.07, 0.075, md)) * (1.0 - day);
-	float cl = smoothstep(0.5, 0.85, fbm(d.xz / (h + 0.25) * 1.5 + vec2(TIME * 0.006, 0.0)));
-	c = mix(c, mix(vec3(0.07, 0.07, 0.13), mix(vec3(0.95), vec3(1.0, 0.62, 0.45), dusk), max(day, dusk * 0.6)), cl * 0.55 * smoothstep(0.02, 0.2, d.y));
+	vec2 cp = d.xz / (h + 0.25) * 1.5 + vec2(haus_zeit * 0.006, 0.0);
+	cp += vec2(fbm(cp * 1.7), fbm(cp * 1.7 + 5.2)) * 0.5;
+	float dick = fbm(cp) * 0.8 + fbm(cp * 5.0 + 3.0) * 0.2;
+	float cl = smoothstep(0.46, 0.72, dick);
+	float schein = clamp((dick - fbm(cp + normalize(sun.xz + 1e-4) * 0.16)) * 3.5 + 0.72, 0.35, 1.25);   // der Sonne zugewandt = hell
+	c = mix(c, mix(vec3(0.07, 0.07, 0.13), mix(vec3(1.0), vec3(1.0, 0.62, 0.45), dusk) * schein, max(day, dusk * 0.6)), cl * 0.85 * smoothstep(0.02, 0.2, d.y));
 	// Der Riss
 	if (d.z > -0.3) {
 		vec2 r = vec2(d.x + 0.22, h - 0.55);
@@ -38,7 +44,7 @@ void sky() {
 		float inside = 1.0 - smoothstep(width * 0.6, width + 0.002, abs(path));
 		float halo = exp(-abs(path) * 16.0) * smoothstep(0.45, 0.05, abs(r.y));
 		float mask = smoothstep(-0.3, 0.0, d.z);
-		c += vec3(0.42, 0.16, 0.85) * halo * 0.75 * mask * (0.85 + 0.15 * sin(TIME * 1.3));
+		c += vec3(0.42, 0.16, 0.85) * halo * 0.75 * mask * (0.85 + 0.15 * sin(haus_zeit * 1.3));
 		c = mix(c, vec3(0.93, 0.78, 1.0), inside * mask);
 	}
 	COLOR = max(c, vec3(0.0));

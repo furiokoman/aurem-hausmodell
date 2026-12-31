@@ -13,6 +13,8 @@ Es ist das Spiel aus [side-scroller-rpg](https://github.com/furiokoman/side-scro
 - Dieselben Skills, Evolutionen, Freischaltungen, Gegner, Bosse und Werte wie im 2D-Spiel
 - Prolog, Dorf und die Stages, verteilt auf fünf Regionen: Erdgeschoss, Keller, Einfahrt und Terrasse, Garten, Obergeschoss und Dachboden
 - Testmenü (F2 oder über die Pause): Level jeder Fähigkeit und der Figur einstellen, jede Stage starten, danach den alten Stand zurückholen
+- Schadensmodell: Haus, Einrichtung und Garten bestehen aus rund 19 000 Bruchstücken mit echten Schnittflächen. Sie bekommen Risse, brechen heraus und stürzen nach, wenn ihnen der Halt fehlt. Böden und Stiegen halten im normalen Spiel, damit alle Wege offen bleiben; im Testmenü lassen sich auch sie (oder das ganze Haus auf einmal) einreißen und wieder aufbauen. Jede Stage beginnt mit einem heilen Haus.
+- Grafikstufen Sparsam bis Ultra. Am PC läuft Forward+ (Vulkan) mit Umgebungsverdeckung, Spiegelungen, Lampenschatten und Dunst, am Handy die einfache Darstellung (OpenGL)
 - Hausplan, Weltkarte, Skilltree, Spielstände, Tastatur, Controller und Touch
 - Online-Koop und Versus gibt es in dieser Fassung nicht
 
@@ -43,7 +45,10 @@ Godot 4.8, GDScript. `scenes/main.tscn` starten.
 - `data/`: Werte aus dem 2D-Spiel, dazu `orte.gd` mit allen Orten im Haus
 - `scripts/world/haus.gd`: das Haus. `Haus.SCALE` ist der Maßstab für alle Figuren: 10 heißt, die Wacht ist ein Zehntel so groß wie ein Mensch.
 - `welt/`: das fertige Haus. Neu bauen aus dem Hausmodell (three.js):
-  `node tools/haus/export.mjs <Hausmodell> <Ausgabe>`, dann `godot --headless --script res://tools/haus/bake.gd -- <Ausgabe>`
-- `tests/`: `prolog`, `lauf` (ein Bot spielt Stages), `gleich` (Vergleich mit dem 2D-Spiel), `wege` und `steigen` (ist alles erreichbar?), `touch`, `bilder`.
+  `node tools/haus/export.mjs <Hausmodell> <Ausgabe>`, `python3 tools/haus/bruch.py <Ausgabe> <bruch.so>`, dann `godot --headless --script res://tools/haus/bake.gd -- <Ausgabe>`
+- `scripts/world/bruch.gd`: Schaden am Haus (`Bruch.hit`, `Bruch.line`, `Bruch.heal`, `Bruch.demolish`). Zerlegt wird es in `tools/haus/bruch.py` (mit `bruch.cpp`), Bewegung und Risse rechnet `assets/shaders/haus.gdshaderinc`.
+- `scripts/fx/wucht.gd` und `kraft.gd`: Explosionen, Druckwellen, Blitze, Auren. Nur Schau, die Werte stehen in den Regeln.
+- `assets/material/`: Oberflächen (CC0, siehe LIESMICH.md dort), gepackt mit `tools/haus/material.py`. `gross` ist für PC, `klein` fürs Handy.
+- `tests/`: `schaden` (Haus einreißen und aufbauen), `prolog`, `lauf` (ein Bot spielt Stages), `gleich` (Vergleich mit dem 2D-Spiel), `wege` und `steigen` (ist alles erreichbar?), `touch`, `bilder`.
 - Jeder Push auf `main` baut und testet die Windows-Version und veröffentlicht sie als Release `pc-latest`. Installierte Spiele holen sie von dort.
 - Android: Export-Vorlage „Android“. Der Signaturschlüssel liegt nicht im Repo.

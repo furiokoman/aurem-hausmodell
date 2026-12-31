@@ -8,7 +8,7 @@ config/description="Open-World-RPG: die Wacht, so groß wie ein Finger, in einem
 run/main_scene="res://scenes/main.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Aurem im Hausmodell"
-config/features=PackedStringArray("4.8", "GL Compatibility")
+config/features=PackedStringArray("4.8", "Forward Plus")
 config/icon="res://icon.png"
 boot_splash/bg_color=Color(0.03, 0.03, 0.07, 1)
 boot_splash/show_image=false
@@ -57,11 +57,18 @@ common/physics_ticks_per_second=60
 
 [rendering]
 
-renderer/rendering_method="gl_compatibility"
+renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="gl_compatibility"
-anti_aliasing/quality/msaa_3d=2
+rendering_device/driver.windows="vulkan"
+anti_aliasing/quality/msaa_3d=1
+lights_and_shadows/positional_shadow/atlas_size=4096
+lights_and_shadows/positional_shadow/atlas_size.mobile=1024
+lights_and_shadows/positional_shadow/atlas_quadrant_0_subdiv=2
+lights_and_shadows/positional_shadow/atlas_quadrant_1_subdiv=2
+environment/volumetric_fog/volume_size=80
+environment/volumetric_fog/volume_depth=80
 occlusion_culling/use_occlusion_culling=true
-lights_and_shadows/directional_shadow/size=2048
+lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/size.mobile=1024
 limits/opengl/max_lights_per_object=12
 textures/vram_compression/import_s3tc_bptc=true
@@ -70,6 +77,14 @@ environment/defaults/default_clear_color=Color(0.03, 0.03, 0.07, 1)
 
 [shader_globals]
 
+kontur={
+"type": "float",
+"value": 0.6
+}
+haus_zeit={
+"type": "float",
+"value": 1.0
+}
 wacht={
 "type": "vec3",
 "value": Vector3(0, 0, 0)

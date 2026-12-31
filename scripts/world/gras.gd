@@ -55,7 +55,6 @@ func _process(delta: float) -> void:
 		return
 	_wait = 0.25
 	var at := haus.player.global_position
-	RenderingServer.global_shader_parameter_set("wacht", at)
 	var out := Haus.floor_at(at) == "" and Haus.to_house(at).y > 8.0
 	var cx := floori(at.x / FIELD)
 	var cz := floori(at.z / FIELD)

@@ -238,6 +238,8 @@ func _fire_getsuga(s: Dictionary, mult: float, seconds := 1.0) -> void:
 	if GameState.has_perk("getsuga", "twin"):
 		_second_getsuga(dir, dmg * 0.4, reach, size, tier, bankai, power)
 	_after_cut(dir, dmg, power)
+	if power >= 1.5:
+		Sfx.play("boom", 1.3)
 	Sfx.play("wave", maxf(0.45, 1.15 - 0.15 * power - 0.08 * tier - (0.12 if bankai else 0.0)))
 	GameFeel.shake(minf(1.0 + 3.0 * power + 2.0 * tier + (2.0 if bankai else 0.0), 16.0))
 	player.vel -= dir * 80.0 * Vector2(1.0, 0.5)  # small recoil, away from the shot
@@ -442,6 +444,7 @@ func _haoshoku(echo := false) -> void:
 		_after_will()
 		if GameState.has_perk("haoshoku", "echo"):
 			get_tree().create_timer(0.5, false).timeout.connect(_haki_echo)
+	Bruch.hit(Flat.at(center), radius / PX_M * 0.7, wreck(0.9 * strength))
 	var ring := RingFx.new()
 	ring.gp = center
 	ring.radius = radius
@@ -449,11 +452,6 @@ func _haoshoku(echo := false) -> void:
 	ring.thick = true
 	GameFeel.fx_root.add_child(ring)
 	_send_fx({"k": "ring", "x": roundf(center.x), "y": roundf(center.y), "r": roundf(radius), "c": "8ce6f2", "th": true})
-	var inner := RingFx.new()
-	inner.gp = center
-	inner.radius = radius * 0.45
-	inner.color = Color(1.0, 0.85, 0.3)
-	GameFeel.fx_root.add_child(inner)
 	GameFeel.shake(8.0 + minf(lvl * 0.3, 8.0))
 	GameFeel.hitstop(0.08 if knocked > 0 else 0.05)
 	Sfx.play("aura", 0.6)

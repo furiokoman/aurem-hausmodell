@@ -14,6 +14,9 @@ var pitch := -0.26
 var cam: Camera3D
 var _arm: SpringArm3D
 var _shake := 0.0
+var _punch := 0.0
+var _wide := 62.0
+var _side := 0.0
 var _t := 0.0
 var wanted := DISTANCE
 var _focus := Vector3.ZERO
@@ -36,6 +39,11 @@ func _ready() -> void:
 	cam.far = 900.0
 	_arm.add_child(cam)
 	cam.make_current()
+
+
+## Stoß durch eine große Kraft: Das Bild reißt kurz auf.
+func punch(degrees: float) -> void:
+	_punch = maxf(_punch, degrees)
 
 
 func snap() -> void:
@@ -87,6 +95,21 @@ func _physics_process(delta: float) -> void:
 	_focus.y = lerpf(_focus.y, goal.y, 1.0 - exp(-8.0 * delta))
 	global_position = _focus
 	rotation = Vector3(pitch, yaw, 0)
+	# Beim Aufladen rückt alles zusammen, beim Loslassen reißt es auf
+	var fov := 62.0
+	if target.skills:
+		if target.skills.beam_on:
+			fov = 69.0
+		elif target.skills.charge_t > 0.3:
+			fov = 62.0 - minf(target.skills.charge_t * 3.0, 6.0)
+		elif target.skills.powering_up():
+			fov = 55.0
+	_wide = lerpf(_wide, fov, 1.0 - exp(-7.0 * delta))
+	_punch = move_toward(_punch, 0.0, delta * (4.0 + _punch * 6.0))
+	cam.fov = _wide + _punch
+	# Über die Schulter: So sieht man den Strahl von der Seite
+	var aside: bool = target.skills != null and (target.skills.beam_on or target.skills.charge_t > 0.3)
+	_side = lerpf(_side, 1.0 if aside else 0.0, 1.0 - exp(-5.0 * delta))
 	_shake = move_toward(_shake, 0.0, delta * (0.5 + _shake * 4.0))
-	cam.h_offset = sin(_t * 71.0) * _shake * 0.6
-	cam.v_offset = cos(_t * 83.0) * _shake * 0.6
+	cam.h_offset = _side * 1.5 + sin(_t * 71.0) * _shake * 0.6
+	cam.v_offset = _side * 0.35 + cos(_t * 83.0) * _shake * 0.6

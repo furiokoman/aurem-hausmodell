@@ -82,6 +82,8 @@ func melee_mult() -> float:
 
 ## Called by the player at the start of every combo swing.
 func on_swing(index: int) -> void:
+	var way: Vector3 = player.plane.a * float(player.facing)
+	Bruch.hit(player.global_position + Vector3.UP * 0.9 + way * 1.3, 1.15, wreck(0.34 + 0.12 * index), way)
 	if bare_clone() or SealData.locked(player.my_style()):
 		return
 	var f: float = player.facing
@@ -257,6 +259,7 @@ func small_will(center: Vector2, radius: float) -> void:
 	ring.gp = center
 	ring.radius = radius
 	ring.color = Color(0.55, 0.9, 0.95)
+	ring.small = true
 	GameFeel.fx_root.add_child(ring)
 	_send_fx({"k": "ring", "x": roundf(center.x), "y": roundf(center.y), "r": roundf(radius), "c": "8ce6f2"})
 	Flat.leave(old)
