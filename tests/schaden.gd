@@ -52,6 +52,17 @@ func run() -> void:
 			if space.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * 400.0, 1)).is_empty():
 				holes += 1
 	check(holes == 0, "unter dem Haus ist überall Grund (%d Löcher)" % holes)
+	# Fest bleiben nur Gelände, Keller und das Nachbarhaus
+	var high := 0
+	for z: Dictionary in b._cells:
+		if z.node.disabled:
+			continue
+		var f: PackedVector3Array = z.shape.get_faces()
+		for k in range(0, f.size(), 3):
+			var m := (f[k] + f[k + 1] + f[k + 2]) / 3.0
+			if m.x < 90.0 and m.y > 10.0:
+				high += 1
+	check(high < 20, "nichts ist stehen geblieben (%d Flächen)" % high)
 	var hang := 0
 	for i: int in b._lying:
 		if b._lying[i].y < -60.0:      # am Rand der Welt hinausgefallen, unsichtbar

@@ -91,9 +91,15 @@ for zi, z in enumerate(zones):
         dom[s] = 0; sp[s] = KORN["W"]; dom[bod] = 1; sp[bod] = KORN["B"]
     elif z == "garten": dom[s] = 2; sp[s] = KORN["G"]
     else: dom[s] = 3 + zi; sp[s] = KORN["M"]
-# Wege, Platten und Beete liegen im Gelände und bleiben
-fix = (zname == "garten") & ((hi[comp][:, 1] - lo[comp][:, 1] < 1.2) & (np.maximum(ext[comp][:, 0], ext[comp][:, 2]) > 6))
-dom[fix] = -1
+# Belag, der auf dem Gelände liegt, bleibt. Stufen und Terrassen darüber zählen
+# als Boden: Sie brechen erst beim Abriss, damit jeder Weg offen bleibt.
+flach = (zname == "garten") & (ext[comp][:, 1] < 1.2) & (np.maximum(ext[comp][:, 0], ext[comp][:, 2]) > 6)
+hoehe = np.array(d["hoehe"]).reshape(-1, 30); gx = np.clip((cen[:, 0] / 10 + 5.5) * 2, 0, 29).astype(int); gy = np.clip((-cen[:, 2] / 10 + 4) * 2, 0, len(hoehe) - 1).astype(int)
+ueber = (lo[:, 1] - hoehe[gy, gx] * 10)[comp]
+belag = np.array([bool(re.match(r"^(tAsph|tKies|tMulch|tBruch|tErde|tGranit|tBet|tPl|tPfl|bretter)", x)) for x in mname])
+dom[flach & belag & (ueber < 1)] = -1
+tritt = flach & belag & (ueber >= 1) & (ueber < 12) & (np.minimum(ext[comp][:, 0], ext[comp][:, 2]) > 2)
+dom[tritt] = 1; sp[tritt] = KORN["B"]
 whole = (size[comp] < np.where(dom <= 1, sp * .8, sp * 1.5)).astype(np.uint8); big = whole == 0
 print("ganz:", int(whole.sum()), " zu schneiden:", int((big & (dom >= 0)).sum()))
 dom = dom.astype(np.int32)
