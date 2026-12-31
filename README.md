@@ -13,7 +13,7 @@ Es ist das Spiel aus [side-scroller-rpg](https://github.com/furiokoman/side-scro
 - Dieselben Skills, Evolutionen, Freischaltungen, Gegner, Bosse und Werte wie im 2D-Spiel
 - Prolog, Dorf und die Stages, verteilt auf fünf Regionen: Erdgeschoss, Keller, Einfahrt und Terrasse, Garten, Obergeschoss und Dachboden
 - Testmenü (F2 oder über die Pause): Level jeder Fähigkeit und der Figur einstellen, jede Stage starten, danach den alten Stand zurückholen
-- Schadensmodell: Haus, Einrichtung und Garten bestehen aus rund 19 000 Bruchstücken mit echten Schnittflächen. Sie bekommen Risse, brechen heraus und stürzen nach, wenn ihnen der Halt fehlt. Böden und Stiegen halten im normalen Spiel, damit alle Wege offen bleiben; im Testmenü lassen sich auch sie (oder das ganze Haus auf einmal) einreißen und wieder aufbauen. Jede Stage beginnt mit einem heilen Haus.
+- Schadensmodell: Haus, Einrichtung und Garten bestehen aus rund 19 000 Bruchstücken mit echten Schnittflächen. Sie bekommen Risse, brechen heraus und stürzen nach, wenn ihnen der Halt fehlt. Auch die Decken zwischen den Geschossen brechen durch, was darauf stand, fällt ein Geschoss tiefer. Nur die Stiegen halten im normalen Spiel, damit man wieder nach oben kommt; im Testmenü lassen sich auch sie (oder das ganze Haus auf einmal) einreißen und wieder aufbauen. Jede Stage beginnt mit einem heilen Haus.
 - Grafikstufen Sparsam bis Ultra. Am PC läuft Forward+ (Vulkan) mit Umgebungsverdeckung, Spiegelungen, Lampenschatten und Dunst, am Handy die einfache Darstellung (OpenGL)
 - Hausplan, Weltkarte, Skilltree, Spielstände, Tastatur, Controller und Touch
 - Online-Koop und Versus gibt es in dieser Fassung nicht

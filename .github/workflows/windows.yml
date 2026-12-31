@@ -60,6 +60,7 @@ jobs:
           spiel wege
           spiel steigen
           spiel schaden
+          spiel decke
           spiel prolog
           spiel lauf 1 5 60
           TOUCH=1 spiel touch

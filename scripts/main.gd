@@ -55,6 +55,7 @@ func _ready() -> void:
 		Bruch.heal(true)
 		for i in 2:
 			await get_tree().physics_frame
+	Bruch.me.firm = StageData.peaceful()
 	Flat.enter(player.plane)
 	haus.player = player
 	GameFeel.fx_root = fx

@@ -14,12 +14,15 @@ const GRID := 6.0
 const G := 11.0            # halbe Fallbeschleunigung, wie im Shader
 ## Zähigkeit je Stoffklasse (Reihenfolge der KL-Liste in bruch.py)
 const TOUGH := [1.9, 2.6, 2.4, 1.0, 1.1, 2.2, 0.8, 0.7, 0.7, 0.8, 1.2, 2.4, 2.0, 1.0, 1.3, 0.45, 1.2, 3.0, 0.25, 0.5, 1.8, 0.5]
+const SLAB := 3.2      # Decken sind zäh: Ein Hieb auf dem Boden reißt noch kein Loch
 const DUST := [Color(0.72, 0.69, 0.64), Color(0.6, 0.58, 0.55), Color(0.62, 0.45, 0.38), Color(0.6, 0.48, 0.34)]
 
 static var me: Bruch
 
-## Abriss: auch Decken, Böden und Stiegen brechen durch.
+## Abriss: auch die Stiegen brechen.
 var free := false
+## Im Dorf und im Prolog tragen die Decken: Dort steht alles an festen Plätzen.
+var firm := false
 var list: Bruchliste
 var n := 0
 var damage := PackedFloat32Array()
@@ -52,6 +55,7 @@ var _chips: Array[GPUParticles3D] = []
 var _chip_i := 0
 var _snd_t := 0.0
 var _down := false
+var _stale := false
 var _sweep: Array = []
 var _sweep_at := 0
 var _sweep_again := false
@@ -159,10 +163,21 @@ func is_floor(i: int) -> bool:
 	return list.art[i * 4 + 2] != 0
 
 
-## Bleibt immer: Böden und Stiegen (außer beim Abriss) und der Kellerboden,
-## damit jeder Weg der Geschichte offen ist und niemand ins Leere fällt.
+## Eine Decke zwischen zwei Geschossen (nicht Stiege, Absatz oder Terrasse).
+func is_slab(i: int) -> bool:
+	return list.art[i * 4 + 2] == 1
+
+
+## Bleibt: der Kellerboden immer, die Stiegen samt Absatz außer beim Abriss.
+## So kommt man aus jedem Loch wieder nach oben. Was auf einer Decke stand,
+## fällt mit (Director.settle).
 func holds(i: int) -> bool:
-	return is_floor(i) and (not free or list.mitte[i].y < -17.0)
+	return is_floor(i) and (list.mitte[i].y < -17.0 or not free and (firm or not is_slab(i)))
+
+
+## Alles gebrochen und gelandet, was gerade fällig war?
+func calm() -> bool:
+	return _todo.is_empty() and _new.is_empty()
 
 
 ## Das ganze Haus auf einmal, von oben nach unten.
@@ -224,7 +239,7 @@ func _hit(at: Vector3, r: float, power: float, push: Vector3) -> void:
 		var h := list.halb[i]
 		var bulk := clampf(pow(h.x * h.y * h.z, 0.333) * 0.55 + 0.35, 0.4, 1.6)
 		var was := damage[i]
-		var now := was + power * (1.0 - 0.7 * d / r) / (float(TOUGH[list.art[i * 4]]) * bulk)
+		var now := was + power * (1.0 - 0.7 * d / r) / (float(TOUGH[list.art[i * 4]]) * bulk * (SLAB if is_slab(i) else 1.0))
 		if holds(i):
 			now = minf(now, 0.92)
 		damage[i] = now
@@ -294,7 +309,9 @@ func _physics_process(delta: float) -> void:
 	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
-		_drop_loose()
+		if not _stale:      # Vom Haus vor dem Wiederaufbau gilt die Rechnung nicht mehr
+			_drop_loose()
+		_stale = false
 	if _again and _task < 0:
 		_again = false
 		_start_check()
@@ -529,6 +546,7 @@ func _heal(at_once: bool) -> void:
 	_queue = []
 	_new = []
 	_again = false
+	_stale = _task >= 0
 	for i in range(1, n):
 		if damage[i] > 0.0:
 			damage[i] = 0.0

@@ -55,7 +55,8 @@ BODEN = re.compile(r"^(stuf|tStufe|tEstrich|estrich|tTerrazzo|tKork|tNatur|tFisc
 # Bereich -> Korngröße (Spielmeter; 10 = 1 m im Haus)
 KORN = {"W": 5.2, "B": 6.0, "G": 8.0, "M": 4.4}
 
-d = json.load(open(src + "/netze.json")); raw = open(src + "/netze.bin", "rb").read()
+d = json.load(open(src + "/netze.json")); d["meshes"] = [m for m in d["meshes"] if m["zone"] != "nachbar"]   # im Spiel steht das Haus frei
+raw = open(src + "/netze.bin", "rb").read()
 part = lambda r, t: np.frombuffer(raw, t, r[1] // np.dtype(t).itemsize, r[0])
 mats = d["mats"]; names = list(mats); cls = np.array([klasse(n) for n in names])
 zones = sorted({m["zone"] for m in d["meshes"]})
@@ -84,7 +85,7 @@ dom = np.full(n, -1); sp = np.ones(n)
 zname = np.array(zones)[mz]; mname = np.array(names)[mm]
 for zi, z in enumerate(zones):
     s = mz == zi
-    if z in ("gelaende", "nachbar"): continue
+    if z == "gelaende": continue
     if FEST.match(z):
         flat = (ext[comp][:, 1] < 6) & (np.minimum(ext[comp][:, 0], ext[comp][:, 2]) > 6)
         bod = s & (flat | np.array([bool(BODEN.match(x)) for x in mname]))  if z[0] == "s" else np.zeros(n, bool)
@@ -97,10 +98,14 @@ flach = (zname == "garten") & (ext[comp][:, 1] < 1.2) & (np.maximum(ext[comp][:,
 hoehe = np.array(d["hoehe"]).reshape(-1, 30); gx = np.clip((cen[:, 0] / 10 + 5.5) * 2, 0, 29).astype(int); gy = np.clip((-cen[:, 2] / 10 + 4) * 2, 0, len(hoehe) - 1).astype(int)
 ueber = (lo[:, 1] - hoehe[gy, gx] * 10)[comp]
 belag = np.array([bool(re.match(r"^(tAsph|tKies|tMulch|tBruch|tErde|tGranit|tBet|tPl|tPfl|bretter)", x)) for x in mname])
-dom[flach & belag & (ueber < 1)] = -1
+rasen = (zname == "garten") & (mname == "tRas")
+dom[flach & belag & (ueber < 1) | rasen] = -1
 tritt = flach & belag & (ueber >= 1) & (ueber < 12) & (np.minimum(ext[comp][:, 0], ext[comp][:, 2]) > 2)
-dom[tritt] = 1; sp[tritt] = KORN["B"]
-whole = (size[comp] < np.where(dom <= 1, sp * .8, sp * 1.5)).astype(np.uint8); big = whole == 0
+STIEGE = 3 + len(zones)      # eigener Bereich: Stiegen halten auch, wenn die Decke daneben fällt
+c_ = cen[comp]
+stiege = np.isin(zname, ["sK", "sE"]) & np.array([bool(re.match(r"^(stuf|tStufe|eicheS|weiss$)", x)) for x in mname]) & (c_[:, 0] > 62) & (c_[:, 0] < 91) & (-c_[:, 2] > 2) & (-c_[:, 2] < 25.5) & (c_[:, 1] < 30.5)
+dom[tritt | stiege] = STIEGE; sp[tritt | stiege] = KORN["B"]
+whole = (size[comp] < np.where((dom <= 1) | (dom == STIEGE), sp * .8, sp * 1.5)).astype(np.uint8); big = whole == 0
 print("ganz:", int(whole.sum()), " zu schneiden:", int((big & (dom >= 0)).sum()))
 dom = dom.astype(np.int32)
 N = lib.zerlegen(ctypes.c_long(n), ptr(pos), ptr(nor), ptr(uv), ptr(dom), ptr(sp), ptr(whole), ptr(cen[comp].astype(np.float32)))
@@ -121,7 +126,7 @@ w = np.zeros((F, len(KL))); np.add.at(w, (fid, tcls), area); fcls = w.argmax(1)
 fdom = np.r_[-1, u[:, 0]].astype(int)
 
 # --- Schnittflächen ---
-spd = {0: KORN["W"], 1: KORN["B"], 2: KORN["G"]}; korn = lambda x: spd.get(x, KORN["M"])
+spd = {0: KORN["W"], 1: KORN["B"], STIEGE: KORN["B"], 2: KORN["G"]}; korn = lambda x: spd.get(x, KORN["M"])
 hard = ~np.isin(cls[mm[ss]], [KL.index(x) for x in ("laub", "glas", "flausch")])
 o = np.lexsort((sb, sa, sd)); o = o[hard[o]]
 kk = np.column_stack([sd[o], sa[o], sb[o]]); cut = np.flatnonzero(np.r_[True, (kk[1:] != kk[:-1]).any(1), True])
@@ -150,7 +155,7 @@ def flaeche(i):
         poly = np.array(o_)
         if len(poly) < 3: return []
     P = Polygon(poly)
-    klein = .12 if kd[i] <= 1 else .5
+    klein = .12 if kd[i] <= 1 or kd[i] == STIEGE else .5
     if P.area < klein: return []
     s_ = seg[o[cut[i]:cut[i + 1]]]; e2 = [((p - m) @ ax, (p - m) @ ay, (q_ - m) @ ax, (q_ - m) @ ay) for p, q_ in zip(s_[:, :3], s_[:, 3:])]
     ls = []
@@ -209,7 +214,7 @@ print(np_, "Nachbarschaften,", int(anker.sum()), "verankert")
 
 # Halt: so weit ist es bis zum festen Grund (nach oben kostet nichts, zur Seite 1, hängend 2)
 a_, b_ = nb[:, 0], nb[:, 1]; both = np.concatenate([nb, nb[:, ::-1]]); dv = fc[both[:, 1]] - fc[both[:, 0]]; dl = np.linalg.norm(dv, axis=1) + 1e-6
-kost = np.where(fdom[both].max(1) > 1, .5, 1.0) * np.clip(1 - dv[:, 1] / dl, .03, 2) * np.clip(dl / 5, .3, 2)
+kost = np.where(((fdom[both] > 1) & (fdom[both] != STIEGE)).any(1), .5, 1.0) * np.clip(1 - dv[:, 1] / dl, .03, 2) * np.clip(dl / 5, .3, 2)
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import dijkstra
 wurz = np.flatnonzero(anker); gg = csr_matrix((np.r_[kost, np.full(len(wurz), 1e-3)], (np.r_[both[:, 0], np.full(len(wurz), F)], np.r_[both[:, 1], wurz])), shape=(F + 1, F + 1))
@@ -246,11 +251,22 @@ leaf = np.array([x in LEAF or m["light"] for x, m in mats.items()])[tm]; cs = si
 rind = np.array([x.startswith("rinde") for x in names])[tm]
 fest = ~(leaf | (cs < .08) | (rind & (cs < .6)))
 ca_ = np.linalg.norm(np.cross(cv[:, 1, :3] - cv[:, 0, :3], cv[:, 2, :3] - cv[:, 0, :3]), axis=1) / 2
-capf = np.isin(fdom[cf], [0, 1]) & (ca_ > .1)
+capf = np.isin(fdom[cf], [0, 1, STIEGE]) & (ca_ > .1)
 pt = np.concatenate([tri[fest][:, :, :3], cv[capf][:, :, :3]]); pf = np.r_[fid[fest], cf[capf]]; po = np.r_[np.zeros(fest.sum(), int), cother[capf]]
+# Rasen, Straße und Platten sind dünne Flächen knapp über dem Gelände: Am Rand
+# bekommen sie eine Kante bis ins Erdreich, sonst rutscht die Wacht darunter.
+s_ = np.flatnonzero((flach & belag & (ueber < 12) | rasen)[So] & fest)
+kn = np.unique(np.round(tri[s_][:, :, :3].reshape(-1, 3) * 200).astype(np.int64), axis=0, return_inverse=True)[1].reshape(-1, 3)
+ed = np.concatenate([kn[:, [0, 1]], kn[:, [1, 2]], kn[:, [2, 0]]]); cs_ = np.tile(comp[So[s_]], 3); ek = np.column_stack([cs_, np.sort(ed, 1)])
+_, iv, nn_ = np.unique(ek, axis=0, return_inverse=True, return_counts=True); rand = np.flatnonzero(nn_[iv.reshape(-1)] == 1)
+ts = s_[rand % len(s_)]; e0 = rand // len(s_); A_ = tri[ts, e0, :3]; B_ = tri[ts, (e0 + 1) % 3, :3]; tief = np.array([0, -3.5, 0], np.float32)
+kante = np.concatenate([np.stack([A_, B_, B_ + tief], 1), np.stack([A_, B_ + tief, A_ + tief], 1)]).astype(np.float32); kt = np.r_[ts, ts]
+print("Kanten unter Belägen:", len(kante))
 zelle = lambda p: np.char.add(np.char.add(np.floor(p[:, 0] / 15.7).astype(int).astype(str), "_"), np.floor(-p[:, 2] / 14.4).astype(int).astype(str))
 fcell = zelle(fc); cell = np.where(fid > 0, fcell[fid], zelle(tc))
 pk = np.concatenate([np.char.add(np.char.add(np.array(zones)[tz[fest]], "|"), cell[fest]), np.char.add(np.char.add(np.array(zones)[fz[cf[capf]]], "|"), fcell[cf[capf]])])
+pt = np.concatenate([pt, kante]); pf = np.r_[pf, fid[kt]]; po = np.r_[po, np.zeros(len(kt), int)]
+pk = np.concatenate([pk, np.char.add(np.char.add(np.array(zones)[tz[kt]], "|"), cell[kt])])
 order = np.lexsort((po, pf, po > 0, pk)); pk, pf, po, pt = pk[order], pf[order], po[order], pt[order]; cu = np.flatnonzero(np.r_[True, pk[1:] != pk[:-1], True])
 for a_, b_ in zip(cu[:-1], cu[1:]):
     z, cc = pk[a_].split("|"); f, o_ = pf[a_:b_], po[a_:b_]; r = np.flatnonzero(np.r_[True, (f[1:] != f[:-1]) | (o_[1:] != o_[:-1])])
@@ -258,7 +274,17 @@ for a_, b_ in zip(cu[:-1], cu[1:]):
 print(len(pt), "Dreiecke Physik in", len(dirr["solid"]), "Zellen, größte", max(x["tri"][1] // 36 for x in dirr["solid"]))
 dirr["n"] = F; dirr["klassen"] = KL; dirr["matkl"] = {k: int(c) for k, c in zip(names, cls)}; dirr["zonen"] = zones
 dirr["mitte"] = put(fc.astype(np.float32).copy()); dirr["halb"] = put(fh.astype(np.float32).copy())
-dirr["art"] = put(np.column_stack([fcls, fz, (fdom == 1).astype(int), anker.astype(int)]).astype(np.uint8).copy()); dirr["nachbarn"] = put(both[ii, 1].astype(np.int32).copy()); dirr["kosten"] = put(kost[ii].astype(np.float32).copy()); dirr["nstart"] = put(nstart); dirr["halt"] = put(halt.astype(np.float32).copy())
+# 1 = Decke, bricht; 2 = Stiege, Absatz davor und der Weg zur Dachbodenleiter, halten
+halt_art = (fdom == 1).astype(int); halt_art[fdom == STIEGE] = 2
+from scipy.spatial import cKDTree
+innen = (fdom == STIEGE) & (fc[:, 0] > 62) & (-fc[:, 2] > 2) & (-fc[:, 2] < 25.5)
+print("Stiegen:", int(innen.sum()), "Stücke")
+baum = cKDTree(fc[innen]); nah = baum.query(fc)[0] < 8.0
+hx, hy, hz = fc[:, 0], -fc[:, 2], fc[:, 1]
+leiter = (hz > 24) & (hz < 33) & (hx > 51) & (hx < 68) & (hy > 9) & (hy < 30) | (hz > 50) & (hz < 60) & (hx > 48) & (hx < 66) & (hy > 28) & (hy < 44)
+halt_art[(fdom == 1) & (nah | leiter)] = 2
+print("Decke:", int((halt_art == 1).sum()), " hält:", int((halt_art == 2).sum()))
+dirr["art"] = put(np.column_stack([fcls, fz, halt_art, anker.astype(int)]).astype(np.uint8).copy()); dirr["nachbarn"] = put(both[ii, 1].astype(np.int32).copy()); dirr["kosten"] = put(kost[ii].astype(np.float32).copy()); dirr["nstart"] = put(nstart); dirr["halt"] = put(halt.astype(np.float32).copy())
 dirr["farbe"] = put(np.clip(fcol * 255, 0, 255).astype(np.uint8).copy())
 json.dump(dirr, open(src + "/bruch.json", "w"))
 print("%.1f MB" % (out.tell() / 1e6))

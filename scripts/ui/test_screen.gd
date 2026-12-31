@@ -114,7 +114,7 @@ func press(id: String) -> void:
 			return
 		"wreck":
 			Bruch.me.free = not Bruch.me.free
-			_note = "Abriss: Auch Decken, Böden und Stiegen brechen durch." if Bruch.me.free else "Decken, Böden und Stiegen halten wieder stand."
+			_note = "Abriss: Auch die Stiegen brechen." if Bruch.me.free else "Die Stiegen halten wieder stand."
 			return
 		"down":
 			_menu.house_pressed.emit("down")
@@ -194,7 +194,7 @@ func draw(canvas: Control, vp: Vector2) -> void:
 	var y3 := y2 + bh + 6.0
 	var orange := Color(1.0, 0.65, 0.35)
 	var free: bool = Bruch.me != null and Bruch.me.free
-	_menu._button("te_wreck", Rect2(x0, y3, u * 4.0 - 6.0, bh), "Abriss: auch Böden brechen" if free else "Abriss: Böden halten", orange if free else Color(0.7, 0.7, 0.8))
+	_menu._button("te_wreck", Rect2(x0, y3, u * 4.0 - 6.0, bh), "Abriss: Stiegen brechen" if free else "Abriss: Stiegen halten", orange if free else Color(0.7, 0.7, 0.8))
 	_menu._button("te_down", Rect2(x0 + u * 4.0, y3, u * 4.0 - 6.0, bh), "Ganzes Haus einreißen", Color(1.0, 0.45, 0.35))
 	_menu._button("te_heal", Rect2(x0 + u * 8.0, y3, u * 4.0, bh), "Haus wieder aufbauen", Color(0.5, 1.0, 0.6))
 

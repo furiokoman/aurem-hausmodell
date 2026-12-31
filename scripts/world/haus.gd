@@ -103,7 +103,7 @@ func _ready() -> void:
 	bruch.haus = self
 	add_child(bruch)
 	_make_mats()
-	for f in ["gelaende", "carport", "garten", "nachbar", "huette", "hdach", "hinhalt", "dach", "sK", "sE", "sO", "sD", "mK", "mE", "mO", "mD"]:
+	for f in ["gelaende", "carport", "garten", "huette", "hdach", "hinhalt", "dach", "sK", "sE", "sO", "sD", "mK", "mE", "mO", "mD"]:
 		_zone(f)
 	_light()
 	_borders()
@@ -393,6 +393,7 @@ func _borders() -> void:
 	far.material_override.set_shader_parameter("color", Color(0.40, 0.43, 0.27))
 	far.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(far)
+	_slope(far.material_override)
 
 
 ## Erde unter dem Keller: Wo Mauern standen, bleibt nach einem Abriss Grund.
@@ -417,6 +418,31 @@ func _earth() -> void:
 	body.add_child(mi)
 	body.position = p(4.45, 6.75, -2.09 - 0.4)
 	add_child(body)
+
+
+## Wiese, die neben der freien Hauswand sanft ausläuft.
+func _slope(m: Material) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rows := []
+	for j in 41:
+		var y := lerpf(-4.6, 34.2, j / 40.0)
+		var z := ground(9.0, y) - 0.03
+		var row := []
+		for k in 9:
+			var t := k / 8.0
+			row.append(p(9.2 + 9.0 * t, y, lerpf(z, -3.13, t * t * (3.0 - 2.0 * t))))
+		rows.append(row)
+	for j in 40:
+		for k in 8:
+			for v: Vector3 in [rows[j][k], rows[j + 1][k], rows[j][k + 1], rows[j][k + 1], rows[j + 1][k], rows[j + 1][k + 1]]:
+				st.set_uv(Vector2(v.x, v.z) * 0.02)
+				st.add_vertex(v)
+	st.generate_normals()
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = m
+	add_child(mi)
 
 
 ## Fuß der Leiter zum Dachboden.

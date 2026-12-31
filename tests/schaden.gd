@@ -23,11 +23,22 @@ func run() -> void:
 		await frames(30)
 	var after := space.intersect_ray(ray)
 	check(not before.is_empty() and after.is_empty(), "Loch in der Außenwand, %d Stücke fehlen" % b.broken)
-	# Böden halten
+	# Eine Decke reißt erst und bricht dann durch, Stiegen und Keller halten
+	var deck := Haus.p(2.4, 6.3, 2.95)
+	var down := PhysicsRayQueryParameters3D.create(deck, deck + Vector3.DOWN * 6.0, 1)
+	Bruch.hit(deck, 1.2, 0.5)
+	await frames(20)
+	check(not space.intersect_ray(down).is_empty(), "ein leichter Hieb bricht die Decke nicht")
+	for i in 8:
+		Bruch.hit(deck, 5.0, 4.0)
+		await frames(10)
+	await frames(30)
+	check(space.intersect_ray(down).is_empty(), "Loch in der Decke")
 	for i in 10:
-		Bruch.hit(p.global_position, 6.0, 9.0)
+		Bruch.hit(Haus.p(7.4, 1.2, 1.5), 14.0, 9.0)
+		Bruch.hit(Haus.p(4.0, 8.0, -2.0), 9.0, 9.0)
 	await frames(60)
-	check(not b.free and range(1, b.n).all(func(i: int) -> bool: return b.gone[i] == 0 or not b.is_floor(i)), "Böden und Stiegen halten")
+	check(not b.free and range(1, b.n).all(func(i: int) -> bool: return b.gone[i] == 0 or not b.holds(i)), "Stiegen und Kellerboden halten")
 	Bruch.heal()
 	await frames(130)
 	check(not b.hurt() and not space.intersect_ray(ray).is_empty(), "Haus ist wieder ganz")

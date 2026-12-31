@@ -35,11 +35,20 @@ func _stage(st: int) -> void:
 		while not MapGen.won.has(i) and t < 60 * 60:
 			await get_tree().physics_frame
 			t += 1
+			# Durch die Decke gebrochen: ein Spieler folgt jetzt dem Pfeil über die Stiege
+			if t % 300 == 0 and nearest() == null:
+				for m: Variant in dir.groups.members(i):
+					if is_instance_valid(m) and not m.awake:
+						at = m.home
+						dir.put_player(_beside(at), at)
+						break
 			var e := nearest()
 			if e:
 				_fight(e, t)
 			else:
 				step_to(at)
+		if Bruch.me.open_floor.size() > 0:
+			print("       Decke offen: ", Bruch.me.open_floor.keys())
 		check(MapGen.won.has(i), "Gruppe %d besiegt nach %.0f s%s" % [i, t / 60.0, "" if MapGen.won.has(i) else _who()])
 		if dir._boss_started:
 			break

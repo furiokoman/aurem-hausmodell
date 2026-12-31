@@ -44,6 +44,12 @@ var _rest := 0.0
 var _late := 0.0
 var _fight := false
 var _fight_t := 0.0
+## Schäden am Haus, die hier schon berücksichtigt sind.
+var _broken := 0
+var _settle_t := 0.0
+var _apart := 0.0
+var _far_t := {}      # wacher Gegner -> so lange schon ein Geschoss entfernt
+var _far_look := 0.0
 
 
 ## Von main.gd, sobald das Haus steht.
@@ -98,6 +104,8 @@ func put_player(at: Vector3, look: Vector3) -> void:
 func _physics_process(delta: float) -> void:
 	if delta <= 0.0 or groups == null or not is_instance_valid(player):
 		return
+	_watch_house(delta)
+	_catch_up(delta)
 	_leave_trail()
 	_watch_fight(delta)
 	if _in_arena:
@@ -112,6 +120,106 @@ func _physics_process(delta: float) -> void:
 		_boss_warning_t -= delta
 		if _boss_warning_t < 0.0:
 			_spawn_boss()
+
+
+## Bricht etwas, fällt alles mit, was darauf stand.
+func _watch_house(delta: float) -> void:
+	_settle_t -= delta
+	if _settle_t > 0.0 or Bruch.me == null or Bruch.me.broken == _broken or not Bruch.me.calm():
+		return
+	_settle_t = 0.4
+	_broken = Bruch.me.broken
+	await get_tree().physics_frame     # erst jetzt kennt die Physik das Loch
+	if is_inside_tree():
+		settle()
+
+
+## Wer durch die Decke gefallen ist und keine Spur nach oben findet, kommt nach
+## einer Weile hinter der Wacht wieder dazu. Sonst müsste man ihn suchen.
+func _catch_up(delta: float) -> void:
+	_far_look -= delta
+	if _far_look > 0.0 or _broken == 0 or not player.is_alive() or not player.is_on_floor():
+		return
+	_far_look = 0.5
+	var now := {}
+	for i in groups.places.size():
+		for e: Variant in groups.members(i):
+			if not is_instance_valid(e) or not e.awake or e.ai == e.AI.DEAD or e.is_travelling() or absf(e.global_position.y - player.global_position.y) < 7.0 \
+					or Flat.clear(e.center3(), player.center3()):
+				continue
+			var t: float = _far_t.get(e, 0.0) + 0.5
+			if t < 5.0:
+				now[e] = t
+				continue
+			var at := _inside(player.global_position - player.ahead() * 5.0)
+			if Platz.is_free(at + Vector3.UP * 0.1, 0.5) and absf(at.y - player.global_position.y) < 4.0:
+				e.global_position = at + Vector3.UP * 0.1
+				e.vel = Vector2.ZERO
+			else:
+				now[e] = 4.0     # kein Platz: gleich noch einmal
+	_far_t = now
+
+
+func settle() -> void:
+	for i in groups.places.size():
+		groups.places[i] = _down(groups.places[i], 0.0)
+		for e: Variant in groups.members(i):
+			if not is_instance_valid(e) or e.awake or e.ai == e.AI.DEAD:
+				continue
+			var air: float = maxf(0.0, minf(float(e.data.get("hover", 120.0)), 170.0) / PX) if e._is_flyer() else 0.03
+			var to := _down(e.home, air)
+			if to.y > e.home.y - 0.5:
+				continue
+			e.home = to
+			e.stroll = 0.0
+			if e.dozing:
+				e.global_position = to
+			else:
+				e.wake()      # fällt von selbst
+	for c: Variant in crystals:
+		if is_instance_valid(c):
+			_drop(c, 0.9)
+	for c: Variant in chests:
+		if is_instance_valid(c):
+			_drop(c, 0.0)
+	if boss_place.is_finite() and not _boss_started:
+		var low := _down(boss_place, 0.0)
+		if low != boss_place:
+			boss_place = _open_ground(low)
+
+
+## Der Boden unter einem Punkt, wenn der alte weg ist.
+func _down(at: Vector3, air: float) -> Vector3:
+	var g := Flat.ground(at + Vector3.UP * 0.3, 140.0)
+	return Vector3(at.x, g + air, at.z) if is_finite(g) and g + air < at.y - 0.5 else at
+
+
+## Freier Boden in der Nähe, auf der Höhe, die dort am häufigsten ist: also
+## nicht oben auf einem Kasten, der ein Geschoss tiefer steht.
+func _open_ground(at: Vector3) -> Vector3:
+	var levels := {}
+	for i in 90:
+		var off := Vector2.from_angle(i * 2.4) * 22.0 * sqrt(i / 90.0)
+		var q := at + Vector3(off.x, 0.0, off.y)
+		q.y = Flat.ground(at + Vector3(off.x, 14.0, off.y), 160.0)
+		if not is_finite(q.y) or not Platz.is_free(q, 0.5) or Platz.covered(q):
+			continue
+		var k := roundi(q.y / 2.0)
+		if not levels.has(k):
+			levels[k] = []
+		levels[k].append(q)
+	var best := []
+	for k: int in levels:
+		if levels[k].size() > best.size():
+			best = levels[k]
+	return best[0] if not best.is_empty() else at
+
+
+func _drop(n: Node3D, air: float) -> void:
+	var to := _down(n.global_position, air)
+	if to != n.global_position:
+		var t := n.create_tween()
+		t.tween_property(n, "global_position", to, clampf(sqrt((n.global_position.y - to.y) / 20.0), 0.1, 1.2)).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 
 
 func near_boss() -> bool:
@@ -288,7 +396,10 @@ func _hold_player(delta: float) -> void:
 		var to := _mid + flat.normalized() * most
 		player.global_position.x = to.x
 		player.global_position.z = to.z
-	if not player.is_alive() or (flat.length() < _half + 0.5 and d.y > -3.0 and d.y < 17.0):
+	if flat.length() < _half + 0.5 and player.is_on_floor() and player.is_alive():
+		_same_floor(delta)
+		d.y = player.global_position.y - _mid.y
+	if not player.is_alive() or (flat.length() < _half + 0.5 and d.y > -30.0 and d.y < 17.0):
 		_late = 0.0
 		return
 	_late += delta
@@ -297,6 +408,24 @@ func _hold_player(delta: float) -> void:
 		player.global_position = _mid + Vector3.UP * 0.1
 		player.vel = Vector2.ZERO
 		camera.snap()
+
+
+## Bricht im Kampf die Decke durch, geht er dort weiter, wo die Wacht steht.
+func _same_floor(delta: float) -> void:
+	var y := player.global_position.y
+	if absf(y - _mid.y) > 3.0:
+		_mid.y = y
+		if _wall:
+			_wall.global_position.y = y + 0.05
+	var far := _alive.filter(func(e: Variant) -> bool: return is_instance_valid(e) and e.zone_r > 0.0 and e.ai != e.AI.DEAD and absf(e.global_position.y - y) > 9.0)
+	_apart = _apart + delta if not far.is_empty() else 0.0
+	if _apart < 2.0:
+		return
+	_apart = 0.0
+	for e: Enemy in far:
+		e.global_position = _inside(player.global_position + player.ahead() * 4.0) + Vector3.UP * 6.0
+		e.vel = Vector2.ZERO
+		e.zone.y = y
 
 
 # ---------------------------------------------------------------------------
